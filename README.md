@@ -86,7 +86,7 @@ is lost. Start with [docs/INTEGRATION.md](docs/INTEGRATION.md).
 | [AGENTS.md](AGENTS.md) | the same ground for AI coding agents |
 | [`vendors`](vendors) | one small file for each kind of device |
 
-It builds on Mac, Linux and Windows. So far it has been run on Mac only.
+It builds on Mac, Linux and Windows. Every change is tested on all three, with virtual hardware.
 
 ## Questions and problems
 
