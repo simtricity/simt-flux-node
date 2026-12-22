@@ -103,7 +103,7 @@ impl Page {
             return Ok(());
         }
         let v: Value = serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap();
-        Err(v["error"].as_str().unwrap().to_owned())
+        Err(v["error"]["text"].as_str().unwrap().to_owned())
     }
 
     fn wait(&self, what: &str, seconds: u64, ok: impl Fn(&Value) -> bool) -> Value {
@@ -298,7 +298,7 @@ fn picks_hardware_from_the_folder() {
         "export": 40, "charge": "unlimited", "discharge": "unlimited", "stop": null}))
         .unwrap();
     let s = p.wait("export", 14, |s| near(&s["live"]["grid"], -39.5));
-    assert_eq!(s["live"]["export_limited_by"], json!(["Flux Edge trading, or the fallback"]));
+    assert_eq!(s["live"]["export_limited_by"], json!(["trading-or-fallback"]));
     p.ask(json!({"do": "site", "on": true, "supply": supply(150.0, 0.0, 0.0)})).unwrap();
     p.wait("the site to stop export", 5, |s| near(&s["live"]["grid"], 0.0));
 
@@ -312,11 +312,14 @@ fn picks_hardware_from_the_folder() {
     let s =
         p.wait("the files", 3, |s| ["mine", "bad", "worse"].iter().all(|n| find(s, n).is_some()));
     assert!(find(&s, "notes").is_none());
-    assert!(find(&s, "bad").unwrap()["error"]
+    assert!(find(&s, "bad").unwrap()["error"]["text"]
         .as_str()
         .unwrap()
         .contains("unknown field `capacity`"));
-    assert!(find(&s, "worse").unwrap()["error"].as_str().unwrap().contains("grid_import_kw"));
+    assert!(find(&s, "worse").unwrap()["error"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("grid_import_kw"));
     assert!(set(json!("bad"), json!({})).unwrap_err().contains("bad.toml cannot be used"));
     assert!(set(json!("nothing"), json!({})).unwrap_err().contains("there is no hardware"));
     assert_eq!(p.state()["hardware"]["name"], "ac-215-100", "a refusal changes nothing");
@@ -518,6 +521,8 @@ fn nothing_comes_from_the_internet() {
         "/remote.html",
         "/build.html",
         "/docs.js",
+        "/lang/en.json",
+        "/lang/zh-CN.json",
         "/gsap.min.js",
         "/mono-400.woff2",
         "/mono-500.woff2",

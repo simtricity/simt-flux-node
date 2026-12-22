@@ -3,6 +3,7 @@
 //! Only this program reads them. It copies the ratings into a complete settings file, which is all
 //! fluxnode ever sees, so editing a hardware file can never change a device that is running.
 
+use crate::words::{said, Said};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,7 +24,7 @@ const MAX_BYTES: u64 = 64 * 1024;
 pub struct Hardware {
     pub description: String,
     /// The `[device]` settings, or why the file cannot be used.
-    pub device: Result<Table, String>,
+    pub device: Result<Table, Said>,
 }
 
 /// A file as last seen, so that it is read and checked again only when it changes.
@@ -54,7 +55,7 @@ impl Vendors {
     }
 
     /// Looks in the folder again. `check` judges the ratings of each new or changed file.
-    pub fn refresh(&mut self, check: impl Fn(&Table) -> Result<(), String>) {
+    pub fn refresh(&mut self, check: impl Fn(&Table) -> Result<(), Said>) {
         let mut found: BTreeMap<String, Option<(PathBuf, Stamp)>> =
             BUILT_IN.iter().map(|(n, _)| ((*n).to_owned(), None)).collect();
         for f in self.folder().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
@@ -71,8 +72,8 @@ impl Vendors {
                 continue;
             }
             let text = match file {
-                Some((_, (_, size))) if size > MAX_BYTES => Err("the file is too big".into()),
-                Some((path, _)) => fs::read_to_string(path).map_err(|e| e.to_string()),
+                Some((_, (_, size))) if size > MAX_BYTES => Err(said("say.too-big")),
+                Some((path, _)) => fs::read_to_string(path).map_err(|e| e.to_string().into()),
                 None => Ok(built_in(&name).to_owned()),
             };
             let mut h = parse(text);
@@ -90,12 +91,12 @@ impl Vendors {
         self.seen.iter().map(|(n, (_, h))| (n.as_str(), h))
     }
 
-    pub fn device(&self, name: &str) -> Result<Table, String> {
+    pub fn device(&self, name: &str) -> Result<Table, Said> {
         let Some((_, h)) = self.seen.get(name) else {
             let names: Vec<&str> = self.seen.keys().map(String::as_str).collect();
-            return Err(format!("there is no hardware called {name}. Try {}", names.join(", ")));
+            return Err(said("say.no-hardware").with("name", name).with("names", names.join(", ")));
         };
-        h.device.clone().map_err(|e| format!("the hardware file {name}.toml cannot be used: {e}"))
+        h.device.clone().map_err(|e| said("say.bad-hardware").with("name", name).saying("why", e))
     }
 
     /// The name of the hardware with exactly these ratings.
@@ -114,8 +115,8 @@ fn file_name(path: &Path) -> Option<String> {
     (!name.is_empty() && !name.starts_with('.')).then(|| name.to_owned())
 }
 
-fn parse(text: Result<String, String>) -> Hardware {
-    let read = |description: &mut String| -> Result<Table, String> {
+fn parse(text: Result<String, Said>) -> Hardware {
+    let read = |description: &mut String| -> Result<Table, Said> {
         let mut t: Table = text?.parse().map_err(|e: toml::de::Error| {
             let text = e.to_string();
             let place = text.lines().next().unwrap_or("").trim_start_matches("TOML parse error ");
@@ -124,17 +125,15 @@ fn parse(text: Result<String, String>) -> Hardware {
         match t.remove("description") {
             Some(Value::String(s)) => *description = s,
             None => {}
-            Some(_) => return Err("description must be text in quotes".into()),
+            Some(_) => return Err(said("say.description-text")),
         }
-        let device = t.remove("device").ok_or("it has no [device] section")?;
+        let device = t.remove("device").ok_or(said("say.no-device"))?;
         if let Some(k) = t.keys().next() {
-            return Err(format!(
-                "\"{k}\" does not belong in a hardware file, only description and [device]"
-            ));
+            return Err(said("say.does-not-belong").with("name", k));
         }
         match device {
             Value::Table(u) => Ok(u),
-            _ => Err("device must be a section".into()),
+            _ => Err(said("say.device-section")),
         }
     };
     let mut description = String::new();
@@ -204,7 +203,7 @@ mod tests {
     use super::*;
 
     fn error(text: &str) -> String {
-        parse(Ok(text.into())).device.unwrap_err()
+        parse(Ok(text.into())).device.unwrap_err().to_string()
     }
 
     #[test]

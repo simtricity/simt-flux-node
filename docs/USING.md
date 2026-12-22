@@ -46,6 +46,9 @@ Flux Edge; the **AC side** of the device; and its **DC side**. Each part has its
   so the page restarts it, then puts the cars, sun and battery level back. Your file is not changed.
 - If a node is already running at the same address, the page joins it. It then sends nothing until you
   ask it to, cannot change its settings, and never stops it. On real hardware it only shows.
+- The page is in English or Simplified Chinese. It follows your browser's language, and the button at the top right changes
+  it. The guides, the node's log and the commands are in English. The Chinese [terms](CHINESE-TERMS.md) have not yet
+  been checked by an engineer.
 - The page needs no internet. All of it is built into `vflux`, which answers only on this
   machine. Trading and site limits come from `vflux`, so they carry on if you close
   the page. Press Ctrl-C to stop everything.

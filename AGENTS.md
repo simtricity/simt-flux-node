@@ -54,6 +54,7 @@ state in `config/fluxnode-test-state.toml`, which git ignores.
 | settings and their checks | `crates/fluxnode/src/config.rs` |
 | virtual hardware, the worked example of the trait | `crates/fluxnode/src/sim.rs` |
 | acceptance tests (`T-nn`) | `crates/vflux/src/tests.rs`, listed in section 12 of `docs/SPEC.md` |
+| every word on the test page, in English and Chinese | `crates/vflux/ui/lang`. The Chinese terms are in `docs/CHINESE-TERMS.md` |
 | the test page and the three guides | `crates/vflux/ui`. Plain HTML, CSS and JavaScript, no build step |
 
 ## Task: connect a device's hardware
@@ -104,6 +105,9 @@ address breaks every client: raise `MAP_VERSION`.
 - Do not say that this software, or a site using it, is certified or complies with G100 or any other rule. A pass on virtual
   hardware says nothing about a real device.
 - If you change behaviour, change `docs/SPEC.md` and a test in the same commit.
+- Put no words in `index.html`, `app.js` or the errors of `vflux`: name them, and add them to **both** files in `ui/lang`. If you
+  change what a `fluxnode` setting error or a supplied hardware file says, change its `other.` entry too. Tests check all
+  of this. `fluxnode`, the commands, the log and the documents are in English only.
 - `ui/third-party` is other people's work: do not edit it, or remove its notices.
 
 ## Words

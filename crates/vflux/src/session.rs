@@ -5,6 +5,7 @@
 
 use crate::device::*;
 use crate::hardware::{self, Vendors};
+use crate::words::{said, Said};
 use fluxnode_core::{Limit, Mode};
 use fluxnode_modbus::map::{self, failures, features};
 use serde::Deserialize;
@@ -17,71 +18,72 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use toml::{Table, Value as Toml};
 
-type Told<T> = std::result::Result<T, String>;
+type Told<T> = std::result::Result<T, Said>;
 
 /// A setting the page can change, and where the node reports it.
 struct Setting {
     section: &'static str,
     key: &'static str,
-    label: &'static str,
     unit: &'static str,
     group: &'static str,
     reported: fn(&Identity) -> Option<f64>,
 }
 
 macro_rules! settings {
-    ($($group:literal: $($section:ident.$key:ident $label:literal $unit:literal $reported:expr;)+)+) => {
+    ($($group:literal: $($section:ident.$key:ident $unit:literal $reported:expr;)+)+) => {
         &[$($(Setting {
-            section: stringify!($section), key: stringify!($key), label: $label, unit: $unit,
+            section: stringify!($section), key: stringify!($key), unit: $unit,
             group: $group, reported: $reported,
         },)+)+]
     };
 }
 
 /// Each group is shown in the part of the page it belongs to. The word after the slash says who decides
-/// it: `hardware` settings come from the hardware file, the others are set for the place.
+/// it: `hardware` settings come from the hardware file, the others are set for the place. What the page calls
+/// each one is under "setting." in `ui/lang`.
 const SETTINGS: &[Setting] = settings! {
     "device/hardware":
-        device.control_loop "Flux Node (the control loop) runs" "" |_| None;
+        device.control_loop "" |_| None;
     "grid/hardware":
-        device.grid_import_kw "Import rating" "kW" |i| Some(i.import_kw);
-        device.grid_export_kw "Export rating, 0 if none" "kW" |i| Some(i.export_kw);
-        device.grid_response_s "Responds in" "s" |i| Some(i.response_s);
+        device.grid_import_kw "kW" |i| Some(i.import_kw);
+        device.grid_export_kw "kW" |i| Some(i.export_kw);
+        device.grid_response_s "s" |i| Some(i.response_s);
     "grid/site":
-        site.max_import_a "Maximum import, per phase" "A" |i| Some(i.max_import_a);
-        site.ramp_up_a_per_s "Power rises by" "A/s" |_| None;
+        site.max_import_a "A" |i| Some(i.max_import_a);
+        site.ramp_up_a_per_s "A/s" |_| None;
     "site-limits/site":
-        site.signal_timeout_s "Lost after" "s" |i| Some(i.signal_timeout_s);
-        site.reduced_import_limit_a "Then import up to" "A" |i| Some(i.reduced_import_a);
-        site.reduced_export_limit_a "Then export up to" "A" |i| Some(i.reduced_export_a);
-        site.reduced_limit_hold_s "No grid power after a further" "s" |i| Some(i.hold_s);
-        site.recovery_s "Healthy again after" "s" |i| Some(i.recovery_s);
+        site.signal_timeout_s "s" |i| Some(i.signal_timeout_s);
+        site.reduced_import_limit_a "A" |i| Some(i.reduced_import_a);
+        site.reduced_export_limit_a "A" |i| Some(i.reduced_export_a);
+        site.reduced_limit_hold_s "s" |i| Some(i.hold_s);
+        site.recovery_s "s" |i| Some(i.recovery_s);
     "trading/site":
-        control.command_timeout_s "Then the fallback after" "s" |i| Some(i.command_timeout_s);
+        control.command_timeout_s "s" |i| Some(i.command_timeout_s);
     "watchdog/hardware":
-        device.watchdog_s "Watchdog times out after" "s" |_| None;
-        device.watchdog_reset_by "Kept alive by" "" |_| None;
-        device.trip_device_s "Trip device acts after" "s" |_| None;
+        device.watchdog_s "s" |_| None;
+        device.watchdog_reset_by "" |_| None;
+        device.trip_device_s "s" |_| None;
     "battery/hardware":
-        device.capacity_kwh "Capacity" "kWh" |i| Some(i.capacity);
-        device.minimum_energy_kwh "Minimum" "kWh" |i| Some(i.minimum);
-        device.battery_charge_kw "Charge" "kW" |i| Some(i.charge_kw);
-        device.battery_discharge_kw "Discharge" "kW" |i| Some(i.discharge_kw);
-        device.battery_converter_kw "Converter" "kW" |i| Some(i.converter_kw);
+        device.capacity_kwh "kWh" |i| Some(i.capacity);
+        device.minimum_energy_kwh "kWh" |i| Some(i.minimum);
+        device.battery_charge_kw "kW" |i| Some(i.charge_kw);
+        device.battery_discharge_kw "kW" |i| Some(i.discharge_kw);
+        device.battery_converter_kw "kW" |i| Some(i.converter_kw);
     "battery/site":
-        control.reserve_kwh "Reserve" "kWh" |i| Some(i.reserve);
+        control.reserve_kwh "kWh" |i| Some(i.reserve);
     "cars/hardware":
-        device.vehicle_output_kw "Chargers together, 0 if none" "kW" |i| Some(i.vehicle_kw);
-        device.vehicle_each_kw "Each car, when there are two" "kW" |_| None;
+        device.vehicle_output_kw "kW" |i| Some(i.vehicle_kw);
+        device.vehicle_each_kw "kW" |_| None;
     "solar/hardware":
-        device.solar_kw "Solar size, 0 if none" "kW" |i| Some(i.solar_kw);
+        device.solar_kw "kW" |i| Some(i.solar_kw);
 };
 
-/// What a setting in words may be, with what the page calls it. The first is the default.
-fn choices(key: &str) -> &'static [(&'static str, &'static str)] {
+/// What a setting in words may be. The first is the default. What the page calls them is under "choice."
+/// in `ui/lang`.
+fn choices(key: &str) -> &'static [&'static str] {
     match key {
-        "control_loop" => &[("device", "on the device"), ("remote", "remotely")],
-        "watchdog_reset_by" => &[("any", "any read"), ("change", "only a new value")],
+        "control_loop" => &["device", "remote"],
+        "watchdog_reset_by" => &["any", "change"],
         _ => &[],
     }
 }
@@ -99,8 +101,8 @@ impl NewValue {
         let words = choices(s.key);
         match self {
             NewValue::Number(v) if words.is_empty() => Ok(number(*v)),
-            NewValue::Word(w) if words.iter().any(|(n, _)| n == w) => Ok(Toml::String(w.clone())),
-            _ => Err(format!("{}.{} cannot be set to that", s.section, s.key)),
+            NewValue::Word(w) if words.contains(&w.as_str()) => Ok(Toml::String(w.clone())),
+            _ => Err(said("say.cannot-set").with("name", format!("{}.{}", s.section, s.key))),
         }
     }
 }
@@ -135,15 +137,17 @@ impl Supply {
     };
 
     fn check(&self) -> Told<()> {
-        in_range(self.import_kw, "the import limit")?;
-        in_range(self.export_kw, "the export limit")?;
-        for (now, most, what) in
-            [(self.load_kw, self.load_max_kw, "load"), (self.solar_kw, self.solar_max_kw, "solar")]
+        in_range(self.import_kw, said("say.what.import-limit"))?;
+        in_range(self.export_kw, said("say.what.export-limit"))?;
+        let load = (said("say.what.load"), said("say.what.load-most"));
+        let solar = (said("say.what.solar"), said("say.what.solar-most"));
+        for (now, most, (what, its_most)) in
+            [(self.load_kw, self.load_max_kw, load), (self.solar_kw, self.solar_max_kw, solar)]
         {
-            in_range(now, &format!("the uncontrolled {what}"))?;
-            in_range(most, &format!("the most uncontrolled {what}"))?;
+            in_range(now, what.clone())?;
+            in_range(most, its_most)?;
             if now > most {
-                return Err(format!("the uncontrolled {what} cannot be above its most"));
+                return Err(said("say.above-most").saying("what", what));
             }
         }
         Ok(())
@@ -170,25 +174,31 @@ impl Supply {
     /// Why the limits used when contact is lost are not safe here, if they are not. Nobody is then
     /// watching the rest of the site, so it must be taken at its worst: all of its load and none of
     /// its solar for import, and the other way round for export.
-    fn unsafe_when_lost(&self, i: &Identity) -> Option<String> {
+    fn unsafe_when_lost(&self, i: &Identity) -> Option<Said> {
         let import = (i.reduced_import_a.min(i.max_import_a) * KW_PER_A).min(i.import_kw);
         let export = (i.reduced_export_a * KW_PER_A).min(i.export_kw);
         if import > 0.0 && import + self.load_max_kw > self.import_kw * MARGIN {
-            Some(format!(
-                "If contact is lost, this device's {import:.0} kW and {:.0} kW of uncontrolled load \
-                 could pass the import limit. Lower \"Then import up to\".",
-                self.load_max_kw
-            ))
+            Some(
+                said("say.unsafe-import")
+                    .with("kw", format!("{import:.0}"))
+                    .with("rest", format!("{:.0}", self.load_max_kw))
+                    .saying("setting", said("setting.site.reduced_import_limit_a")),
+            )
         } else if export > 0.0 && export + self.solar_max_kw > self.export_kw * MARGIN {
-            Some(format!(
-                "If contact is lost, this device's {export:.0} kW and {:.0} kW of uncontrolled solar \
-                 could pass the export limit. Lower \"Then export up to\".",
-                self.solar_max_kw
-            ))
+            Some(
+                said("say.unsafe-export")
+                    .with("kw", format!("{export:.0}"))
+                    .with("rest", format!("{:.0}", self.solar_max_kw))
+                    .saying("setting", said("setting.site.reduced_export_limit_a")),
+            )
         } else {
             None
         }
     }
+}
+
+fn no_node(at: &str, why: impl ToString) -> Said {
+    said("say.no-node").with("at", at).with("why", why)
 }
 
 /// A fluxnode started by this program, on a working copy of the settings.
@@ -209,10 +219,8 @@ impl Daemon {
             .map_err(|e| e.to_string())?
             .with_file_name(format!("fluxnode{}", std::env::consts::EXE_SUFFIX));
         if !program.exists() {
-            return Err(format!(
-                "fluxnode is not beside this program, in {}. Build both with: cargo build",
-                program.parent().unwrap_or(Path::new(".")).display()
-            ));
+            return Err(said("say.no-program")
+                .with("folder", program.parent().unwrap_or(Path::new(".")).display()));
         }
         let dir = std::env::temp_dir().join(format!("vflux-ui-{}", std::process::id()));
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -245,7 +253,7 @@ impl Daemon {
         let file = self.dir.join("hardware.toml");
         write_working_copy(&file, &t)?;
         // The reason is on the last line. Any line before it is about this working copy.
-        check(&self.program, &file).map_err(|e| e.lines().last().unwrap_or("").to_owned())
+        check(&self.program, &file).map_err(|e| e.to_string().lines().last().unwrap_or("").into())
     }
 
     fn log(&self) -> Vec<String> {
@@ -269,7 +277,7 @@ fn write_working_copy(path: &Path, settings: &Table) -> Told<()> {
     set(&mut t, "modbus", "listen_address", Some(Toml::String("127.0.0.1".into())));
     set(&mut t, "storage", "path", Some(Toml::String("vflux-ui-state.toml".into())));
     let text = toml::to_string(&t).map_err(|e| e.to_string())?;
-    fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+    fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()).into())
 }
 
 /// fluxnode itself decides whether settings are valid.
@@ -283,7 +291,7 @@ fn check(program: &Path, file: &Path) -> Told<()> {
         return Ok(());
     }
     let why = String::from_utf8_lossy(&out.stderr);
-    Err(why.trim().trim_start_matches("fluxnode: ").to_owned())
+    Err(why.trim().trim_start_matches("fluxnode: ").into())
 }
 
 fn spawn(program: &Path, dir: &Path) -> Told<(Child, Option<Child>)> {
@@ -413,9 +421,7 @@ impl Session {
             Target::Start(t, name) => {
                 let adapter = t.get("hardware").and_then(|h| h.get("adapter")?.as_str());
                 if adapter.is_some_and(|a| a != "simulator") {
-                    return Err("this page starts fluxnode with virtual hardware only. \
-                                Start fluxnode yourself, then use --at"
-                        .into());
+                    return Err(said("say.virtual-only"));
                 }
                 let port = get(&t, "modbus", "port").unwrap_or(1502.0);
                 let id = get(&t, "modbus", "unit_id").unwrap_or(1.0);
@@ -426,7 +432,7 @@ impl Session {
         let daemon = match (running, settings) {
             (Ok(_), _) => None,
             (Err(_), Some((t, name))) => Some(Daemon::start(t, name)?),
-            (Err(e), None) => return Err(format!("no node at {at}: {e}")),
+            (Err(e), None) => return Err(no_node(&at, e)),
         };
         let mut inner = Inner {
             at,
@@ -519,7 +525,7 @@ impl Session {
         let result = {
             let mut i = self.inner.lock().unwrap();
             if i.view_only() {
-                return Err("this page is view only".into());
+                return Err(said("say.view-only"));
             }
             f(&mut i)
         };
@@ -533,10 +539,10 @@ impl Session {
 
     pub fn command(&self, o: Order) -> Told<()> {
         let limits = [
-            (o.import, "import limit"),
-            (o.export, "export limit"),
-            (o.charge, "charge limit"),
-            (o.discharge, "discharge limit"),
+            (o.import, said("say.what.import-limit")),
+            (o.export, said("say.what.export-limit")),
+            (o.charge, said("say.what.charge-limit")),
+            (o.discharge, said("say.what.discharge-limit")),
         ];
         for (l, what) in limits {
             if let Limit::Kw(v) = l {
@@ -544,7 +550,7 @@ impl Session {
             }
         }
         if let Some(v) = o.stop {
-            in_range(v, "stop energy")?;
+            in_range(v, said("say.what.stop-energy"))?;
         }
         self.act(|i| {
             i.joined()?;
@@ -609,11 +615,11 @@ impl Session {
     }
 
     pub fn car_arrives(&self, c: Connector, kw: f64, kwh: Option<f64>) -> Told<()> {
-        if in_range(kw, "car power")? < 0.1 {
-            return Err("a car must want more than zero kW".into());
+        if in_range(kw, said("say.what.car-power"))? < 0.1 {
+            return Err(said("say.car-zero"));
         }
         if let Some(e) = kwh {
-            in_range(e, "car energy")?;
+            in_range(e, said("say.what.car-energy"))?;
         }
         self.drive(|u| u.car_arrives(c, kw, kwh))
     }
@@ -623,12 +629,12 @@ impl Session {
     }
 
     pub fn sun(&self, kw: f64) -> Told<()> {
-        in_range(kw, "sun")?;
+        in_range(kw, said("say.what.sun"))?;
         self.drive(|u| u.sun(kw))
     }
 
     pub fn battery_level(&self, kwh: f64) -> Told<()> {
-        in_range(kwh, "battery level")?;
+        in_range(kwh, said("say.what.battery-level"))?;
         self.drive(|u| u.battery_level(kwh))
     }
 
@@ -636,7 +642,7 @@ impl Session {
         let mut bits = 0;
         for n in names {
             let found = failures::NAMES.iter().find(|(name, _)| name == n);
-            bits |= found.ok_or(format!("unknown failure {n}"))?.1;
+            bits |= found.ok_or(said("say.unknown-failure").with("name", n))?.1;
         }
         self.drive(|u| u.fail(bits))
     }
@@ -654,9 +660,7 @@ impl Session {
     ) -> Told<()> {
         self.act(|i| {
             if i.daemon.is_none() {
-                return Err(
-                    "this page did not start fluxnode, so it cannot change its settings".into()
-                );
+                return Err(said("say.not-ours"));
             }
             if let Some(s) = self.shown.lock().unwrap().as_object_mut() {
                 s.insert("restarting".into(), true.into());
@@ -717,10 +721,10 @@ impl Inner {
                 self.daemon.as_mut().is_some_and(|d| matches!(d.child.try_wait(), Ok(Some(_))));
             if ended {
                 let log = self.daemon.as_ref().map(Daemon::log).unwrap_or_default();
-                return Err(format!("fluxnode stopped: {}", log.join(" ")));
+                return Err(said("say.fluxnode-stopped").with("log", log.join(" ")));
             }
             if started.elapsed() > Duration::from_secs(5) {
-                return Err(format!("no node at {}: {e}", self.at));
+                return Err(no_node(&self.at, e));
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -728,13 +732,13 @@ impl Inner {
 
     fn with<T>(&mut self, f: impl FnOnce(&mut Device) -> Result<T>) -> Told<T> {
         if self.device.is_none() {
-            self.connect().map_err(|e| format!("no node at {}: {e}", self.at))?;
+            self.connect().map_err(|e| no_node(&self.at, e))?;
         }
         let result = f(self.device.as_mut().expect("just connected"));
         if matches!(result, Err(fluxnode_modbus::client::Error::Io(_))) {
             self.device = None;
         }
-        result.map_err(|e| e.to_string())
+        result.map_err(|e| e.to_string().into())
     }
 
     fn send(&mut self) -> Told<()> {
@@ -763,9 +767,7 @@ impl Inner {
     /// Refuses to send anything while the link is cut.
     fn joined(&self) -> Told<()> {
         match self.cut {
-            Some(_) => {
-                Err("the link is cut, so nothing reaches the device. Join it again first".into())
-            }
+            Some(_) => Err(said("say.link-cut")),
             None => Ok(()),
         }
     }
@@ -784,11 +786,11 @@ impl Inner {
 
     fn site_on(&mut self) -> Told<()> {
         if self.other_site_controller()? {
-            return Err("another client is already acting as the site controller".into());
+            return Err(said("say.other-controller"));
         }
         let (import, export) = self.supply.amps();
         let s = SiteController::start(&self.at, self.unit_id, import, export)
-            .map_err(|e| format!("cannot start the site controller: {e}"))?;
+            .map_err(|e| said("say.no-controller").with("why", e))?;
         self.site = Some(s);
         Ok(())
     }
@@ -904,7 +906,7 @@ impl Inner {
                     "control": control,
                     "site": site,
                     "since_site": ago(l.since_site), "since_command": ago(l.since_command),
-                    "faults": if l.faults == 0 { None } else { Some(fault_names(l.faults)) },
+                    "faults": Some(faults(l.faults)).filter(|f| !f.is_empty()),
                     "import_limited_by": import_by, "export_limited_by": export_by,
                     "charge_limited_by": charge_by, "discharge_limited_by": discharge_by,
                     "export_limit": l.export_limit, "charge_limit": l.charge_limit,
@@ -983,7 +985,7 @@ impl Inner {
             .map(|s| {
                 json!({
                     "name": format!("{}.{}", s.section, s.key),
-                    "label": s.label, "unit": s.unit, "group": s.group,
+                    "unit": s.unit, "group": s.group,
                     "value": file.and_then(|t| t.get(s.section)?.get(s.key)),
                     "choices": choices(s.key),
                     "in_use": self.identity.as_ref().and_then(s.reported),
@@ -998,7 +1000,7 @@ impl Inner {
         changes: &BTreeMap<String, Option<NewValue>>,
     ) -> Told<()> {
         self.look_for_hardware();
-        let d = self.daemon.as_mut().ok_or("no fluxnode to restart")?;
+        let d = self.daemon.as_mut().ok_or(said("say.not-ours"))?;
         let mut new = d.settings.clone();
         if let Some(n) = name {
             hardware::fit(&mut new, self.vendors.device(n)?);
@@ -1007,7 +1009,7 @@ impl Inner {
             let s = SETTINGS
                 .iter()
                 .find(|s| name.split_once('.') == Some((s.section, s.key)))
-                .ok_or(format!("the page cannot change {name}"))?;
+                .ok_or(said("say.cannot-change").with("name", name))?;
             let value = value.as_ref().map(|v| v.for_setting(s)).transpose()?;
             set(&mut new, s.section, s.key, value);
         }
@@ -1027,7 +1029,7 @@ impl Inner {
             self.daemon.as_mut().expect("checked above").settings = old;
             self.start_again()?;
             self.put_back(before);
-            return Err(format!("{e}. The old settings are back"));
+            return Err(said("say.old-settings-back").saying("why", e));
         }
         let id = self.identity.as_ref().expect("just connected");
         // Other hardware keeps the level as a share of its battery, not as an amount of energy.

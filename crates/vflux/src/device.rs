@@ -1,5 +1,6 @@
 //! Reads and writes a running node in ordinary units.
 
+use crate::words::{said, Said};
 use fluxnode_core::{Limit, Mode};
 use fluxnode_modbus::client::{Client, Error};
 use fluxnode_modbus::map::*;
@@ -159,11 +160,11 @@ impl Identity {
 }
 
 /// Every power, energy and current must fit a register.
-pub fn in_range(v: f64, what: &str) -> std::result::Result<f64, String> {
+pub fn in_range(v: f64, what: impl Into<Said>) -> std::result::Result<f64, Said> {
     if (0.0..=6553.4).contains(&v) {
         Ok(v)
     } else {
-        Err(format!("{what} must be from 0 to 6553.4, not {v}"))
+        Err(said("say.out-of-range").saying("what", what.into()).with("value", v))
     }
 }
 
@@ -474,24 +475,24 @@ pub fn site_name(code: u16) -> &'static str {
         .unwrap_or("?")
 }
 
-/// What sets the import, export, charge and discharge limits now.
+/// What sets the import, export, charge and discharge limits now. The words are under "by." in `ui/lang`.
 pub fn limit_names(bits: u16) -> [Vec<&'static str>; 4] {
     const IMPORT: [(u16, &str); 6] = [
-        (0, "Flux Edge trading, or the fallback"),
-        (1, "Flux Edge site limit"),
-        (2, "maximum import"),
-        (3, "the device's rating"),
-        (7, "ramping up"),
-        (8, "no grid"),
+        (0, "trading-or-fallback"),
+        (1, "site-limit"),
+        (2, "maximum-import"),
+        (3, "rating"),
+        (7, "ramping-up"),
+        (8, "no-grid"),
     ];
-    const CHARGE: [(u16, &str); 2] = [(13, "Flux Edge trading"), (14, "battery")];
-    const DISCHARGE: [(u16, &str); 3] = [(4, "Flux Edge trading"), (5, "reserve"), (6, "battery")];
+    const CHARGE: [(u16, &str); 2] = [(13, "trading"), (14, "battery")];
+    const DISCHARGE: [(u16, &str); 3] = [(4, "trading"), (5, "reserve"), (6, "battery")];
     const EXPORT: [(u16, &str); 5] = [
-        (8, "no grid"),
-        (9, "Flux Edge trading, or the fallback"),
-        (10, "Flux Edge site limit"),
-        (11, "the device's rating"),
-        (12, "ramping up"),
+        (8, "no-grid"),
+        (9, "trading-or-fallback"),
+        (10, "site-limit"),
+        (11, "rating"),
+        (12, "ramping-up"),
     ];
     let on = |list: &[(u16, &'static str)]| {
         list.iter().filter(|(bit, _)| bits & (1 << bit) != 0).map(|(_, n)| *n).collect()
@@ -499,7 +500,7 @@ pub fn limit_names(bits: u16) -> [Vec<&'static str>; 4] {
     [on(&IMPORT), on(&EXPORT), on(&CHARGE), on(&DISCHARGE)]
 }
 
-pub fn fault_names(faults: u32) -> String {
+pub fn faults(bits: u32) -> Vec<&'static str> {
     const NAMES: [&str; 8] = [
         "grid_reading_stale",
         "battery_reading_stale",
@@ -510,8 +511,11 @@ pub fn fault_names(faults: u32) -> String {
         "hardware_fault",
         "storage_failed",
     ];
-    let on: Vec<&str> =
-        NAMES.iter().enumerate().filter(|(i, _)| faults & (1 << i) != 0).map(|(_, n)| *n).collect();
+    NAMES.iter().enumerate().filter(|(i, _)| bits & (1 << i) != 0).map(|(_, n)| *n).collect()
+}
+
+pub fn fault_names(bits: u32) -> String {
+    let on = faults(bits);
     if on.is_empty() {
         "none".into()
     } else {
