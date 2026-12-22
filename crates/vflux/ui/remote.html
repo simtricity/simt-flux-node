@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run the node remotely</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="docs">
+<header>
+  <h1>Run the node remotely</h1>
+  <nav aria-label="Pages"><a href="./">Test page</a><a href="run.html">On the device</a><a href="remote.html" aria-current="page">Remote</a><a href="build.html">Build your own</a></nav>
+</header>
+<div id="doc">
+<nav id="contents" aria-label="Contents"><ol>
+<li><a href="#how">How it fits together</a></li><li><a href="#find-out">Before you start</a></li><li><a href="#accept">What the device must accept</a></li><li><a href="#answer">What the node must read</a></li><li><a href="#link">Writing the link</a></li><li><a href="#stop">Stopping by itself</a></li><li><a href="#fails">If a link fails</a></li><li><a href="#check">Connect and check</a></li>
+</ol></nav>
+<main>
+<section id="how">
+<h2>How it fits together</h2>
+<p class="lead">For a device whose controller cannot run our program, but already takes commands over Modbus. The node runs on another controller at the site. <b>Your part is the link from the node to your device.</b> The device's firmware may not need to change.</p>
+<svg id="picture" viewBox="0 0 760 330" role="img" aria-label="The node runs on a controller at the site, away from the device. Flux Edge sends it a mode and limits. Once a second the node sends your device a power setpoint and reads its measurements, over the device's own Modbus registers.">
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>
+  <g class="box"><rect x="2" y="2" width="366" height="56" rx="10"/><text x="185" y="36">Flux Edge: trading</text></g>
+  <g class="box"><rect x="392" y="2" width="366" height="56" rx="10"/><text x="575" y="36">Flux Edge: site limits</text></g>
+  <g class="box device"><rect x="2" y="112" width="756" height="70" rx="10"/><text x="380" y="144">Flux Node: the control loop</text><text class="small" x="380" y="164">once a second</text></g>
+  <g class="box"><rect x="2" y="272" width="756" height="56" rx="10"/><text x="380" y="306">Your device, with its own controller</text></g>
+  <path marker-end="url(#tip)" d="M40,58 V108"/><text class="label left" x="52" y="88">mode and limits</text>
+  <path marker-end="url(#tip)" d="M430,58 V108"/><text class="label left" x="442" y="88">limits</text>
+  <text class="small right" x="756" y="88">on a controller at the site</text>
+  <path marker-end="url(#tip)" d="M40,182 V268"/><text class="label left" x="52" y="222">power setpoint,</text><text class="label left" x="52" y="240">every second</text>
+  <path marker-start="url(#tip)" d="M290,186 V272"/><text class="label left" x="302" y="222">measurements,</text><text class="label left" x="302" y="240">when polled</text>
+  <text class="small right" x="756" y="231">the link: you build this</text>
+</svg>
+<p>The link is the same two functions as on the device, <code>read</code> and <code>write</code>. Here they talk to your device over its own Modbus registers, or whatever else it speaks. The registers in <a href="build.html">Build your own</a> are not for your device: they pass between Flux Edge and the node.</p>
+<p>If the device's controller can run a Linux program, <a href="run.html">running the node on the device</a> is better: the device then carries on when contact with the site is lost.</p>
+</section>
+
+<section id="find-out">
+<h2>Before you start</h2>
+<p>Find these out about your device. They decide how you write the link, and whether the device needs anything more.</p>
+<ol class="easy">
+<li><b>The register list</b>: address, type, unit and sign of each value, and which can be written.</li>
+<li>How many Modbus connections it allows at once. The node needs one of its own.</li>
+<li>How quickly it answers a read, and how many registers it can answer in one.</li>
+<li>How long it takes to reach a new setpoint, from full charge to full discharge.</li>
+<li>What makes it stop by itself, after how long, and whether that time can be set.</li>
+<li>If it has solar: does the setpoint cover the battery alone, or battery and solar together? Does solar count towards the battery's charge limit?</li>
+<li>Anything that must be done before it takes commands, such as a remote-control mode, and whether it lasts through a restart.</li>
+<li>Its ratings: usable capacity, charge, discharge, grid import and export, and solar.</li>
+</ol>
+</section>
+
+<section id="accept">
+<h2>What the device must accept</h2>
+<table class="plain"><caption>Written by the node, every second.</caption><thead><tr><th>Command</th><th>What is needed</th></tr></thead><tbody>
+<tr><td><b>Power setpoint</b></td><td>One value for charge and discharge, in steps of 1 kW or finer. The node counts <b>+ as discharge and - as charge</b>; if yours is the other way round, change the sign in the link</td></tr>
+<tr><td><b>Run and stop</b></td><td>Stop means no charge and no discharge</td></tr>
+<tr><td><b>Solar limit</b></td><td>Only if solar is connected to the device. The most solar to use, in kW</td></tr>
+<tr><td><b>Vehicle limit</b></td><td>Only if the device has chargers. The most power for all vehicles together, in kW</td></tr>
+</tbody></table>
+<ul class="rules">
+<li>Reach a new setpoint <b>within 3 seconds</b>, and hold it until the next one.</li>
+<li>Take a new setpoint every second, all day. <b>Do not save setpoints to flash memory.</b></li>
+<li>Go on protecting the battery and people, whatever the node asks for. If the device gives less than that, the node sees it in the measurements.</li>
+</ul>
+</section>
+
+<section id="answer">
+<h2>What the node must read</h2>
+<table class="plain"><caption>Read only. Polled by the node, every second.</caption><thead><tr><th>Measurement</th><th>What is needed</th></tr></thead><tbody>
+<tr><td><b>Grid side</b></td><td>Power at the device's AC connection, with its direction, and current and voltage in each phase. If the device does not measure these, a meter beside it can</td></tr>
+<tr><td><b>Battery</b></td><td>Power, and stored energy: kWh, or percent and the usable capacity</td></tr>
+<tr><td><b>Allowed now</b></td><td>The most the battery will take now, and the most it will give now, in kW</td></tr>
+<tr><td><b>State and faults</b></td><td>Whether it is running, and what is wrong if it is not</td></tr>
+<tr><td><b>Solar and vehicles</b></td><td>If it has them: the power of each</td></tr>
+</tbody></table>
+<p>Each value must be less than 3 seconds old when it is read. If a new one has not arrived, the link gives its age in <code>age_s</code>. Never pass on the last known value as if it were new.</p>
+</section>
+
+<section id="link">
+<h2>Writing the link</h2>
+<p>Once a second the node calls <code>read</code>, decides, and calls <code>write</code>.</p>
+<ul class="rules">
+<li><b><code>read</code></b> polls the device and returns its measurements.</li>
+<li><b><code>write</code></b> is given limits, not a power. <code>share_power</code>, in the same library, turns them into power flows. Send the battery's part of that as the setpoint.</li>
+<li><b>Return an error from <code>write</code></b> if the device refused the setpoint. Do not hide it: the node uses it to decide when to go quiet.</li>
+<li><b>Send nothing outside these two functions.</b> A separate thread that went on polling would keep the device's watchdog from ever running out.</li>
+<li>Neither may take longer than about 200 ms.</li>
+</ul>
+<p>There is a small Modbus client to use, in <code>crates/fluxnode-modbus</code>. The steps, and every field, are in <code>docs/INTEGRATION.md</code>.</p>
+</section>
+
+<section id="stop">
+<h2>Stopping by itself</h2>
+<p><b>Your device must stop, neither charging nor discharging, if it hears nothing from the node for 5 seconds.</b> Nothing on board knows the site's limits, so it must not carry on with its last setpoint.</p>
+<ul class="rules">
+<li><b>Any message counts, and a read is enough.</b> If yours counts only a write, or only a value that changes, the link must send one every second.</li>
+<li>Give the time in the settings as <code>device.watchdog_s</code>. Together with the time the device takes to stop, it must come to no more than <b>10 seconds</b>.</li>
+<li>If the time is longer than that and cannot be changed, the site needs a <b>separate trip device</b> that stops the device sooner. Give its time as <code>device.trip_device_s</code>.</li>
+<li>When contact returns, the device must take commands again without a visit.</li>
+</ul>
+</section>
+
+<section id="fails">
+<h2>If a link fails</h2>
+<table class="plain"><thead><tr><th>What fails</th><th>After</th><th>What happens</th></tr></thead><tbody>
+<tr><td>The node to your device</td><td><b>5 s</b></td><td><b>Your device stops by itself.</b> It starts again when contact returns</td></tr>
+<tr><td>The node itself stops</td><td><b>5 s</b></td><td>The same: the node then sends nothing at all, not even a read</td></tr>
+<tr><td>Your device answers, but refuses three setpoints in a row</td><td><b>8 s</b></td><td>The node goes quiet on purpose, so that the device stops. It then tries one setpoint a minute</td></tr>
+<tr><td>Site limits to the node</td><td><b>4 s</b></td><td>The node drops to the reduced import and export limits set for the site, and to no grid power after 60 minutes. Your device just gets new setpoints</td></tr>
+<tr><td>Trading to the node</td><td><b>15 min</b></td><td>The node stores solar and takes no grid power for the battery. Your device just gets new setpoints</td></tr>
+</tbody></table>
+<p>To watch all of this, choose <b>ac-215-100</b> as the device on the <a href="./">test page</a>, then break each link. Its hardware is virtual, and the node runs remotely.</p>
+</section>
+
+<section id="check">
+<h2>Connect and check</h2>
+<ol class="easy">
+<li>Make a hardware file for your device with <code>control_loop = "remote"</code>, and from it a settings file. <code>docs/INTEGRATION.md</code> says how.</li>
+<li>Start the node: <code>fluxnode --config fluxnode.toml</code></li>
+<li>Look at it: <code>vflux --at &lt;address:port&gt; status</code>, or <code>watch</code> to see it every second.</li>
+<li><b>Stop the node while the device is charging. The device must stop by itself.</b> Do this before any other test. <code>docs/TESTING.md</code> has the rest.</li>
+</ol>
+</section>
+</main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

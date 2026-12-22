@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build your own node</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="docs">
+<header>
+  <h1>Build your own</h1>
+  <nav aria-label="Pages"><a href="./">Test page</a><a href="run.html">On the device</a><a href="remote.html">Remote</a><a href="build.html" aria-current="page">Build your own</a></nav>
+  <p class="quiet">Register list version 0.4</p>
+</header>
+<div id="doc">
+<nav id="contents" aria-label="Contents"><ol>
+<li><a href="#start">What you are taking on</a></li><li><a href="#connecting">Connecting</a></li><li><a href="#site-limits">The site message</a></li><li><a href="#trading">The trading message</a></li><li><a href="#reports">What Flux Edge can read</a></li><li><a href="#fault-list">Faults and restarts</a></li><li><a href="#export">Export</a></li><li><a href="#testing">Build order and testing</a></li>
+</ol></nav>
+<main>
+<section id="start">
+<h2>What you are taking on</h2>
+<p class="lead">Your own firmware takes the place of the node. Flux Edge cannot tell the difference, as long as it answers the same registers and behaves the same way.</p>
+<svg id="picture" viewBox="0 0 760 330" role="img" aria-label="Trading sends a mode and limits every few seconds to 10 minutes. Flux Edge also sends the site limits every second. Your firmware, in place of the node, carries them out through the hardware, and answers when Flux Edge polls it.">
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>
+  <g class="box"><rect x="2" y="2" width="366" height="56" rx="10"/><text x="185" y="36">Flux Edge: trading</text></g>
+  <g class="box"><rect x="392" y="2" width="366" height="56" rx="10"/><text x="575" y="36">Flux Edge: site limits</text></g>
+  <g class="box device"><rect x="2" y="132" width="756" height="70" rx="10"/><text x="380" y="164">Your firmware, in place of the node</text><text class="small" x="380" y="184">the same control loop, once a second</text></g>
+  <g class="box"><rect x="2" y="272" width="756" height="56" rx="10"/><text x="380" y="306">Your hardware: grid converter, battery, chargers, solar</text></g>
+  <path marker-end="url(#tip)" d="M40,58 V128"/><text class="label left" x="52" y="88">mode and limits, every</text><text class="label left" x="52" y="106">few seconds to 10 minutes</text>
+  <path marker-start="url(#tip)" d="M290,62 V132"/><text class="label left" x="302" y="88">read only,</text><text class="label left" x="302" y="106">when polled</text>
+  <path marker-end="url(#tip)" d="M430,58 V128"/><text class="label left" x="442" y="110">limits, every second</text>
+  <text class="small right" x="756" y="82">Modbus TCP: you build this</text>
+  <path marker-end="url(#tip)" d="M40,202 V268"/><text class="label left" x="52" y="241">limits to keep to</text>
+  <path marker-start="url(#tip)" d="M290,206 V272"/><text class="label left" x="302" y="241">readings</text>
+  <text class="small right" x="756" y="241">your own link</text>
+</svg>
+<p><b>The registers are the smaller part.</b> The modes, the timers and the one-second control loop are the real work. A device that answers every register but ignores the timers can overload the site's supply. If your controller can run <code>fluxnode</code>, <a href="run.html">running the node on it</a> is much less work, and its control loop is already written and tested on virtual hardware. If it cannot, the node can also <a href="remote.html">run remotely</a>.</p>
+<table class="blocks"><thead><tr><th>Addresses</th><th>Block</th><th>Who, and how often</th><th>Required</th></tr></thead><tbody>
+<tr><td>120 to 122</td><td><a href="#site-limits">Site message</a></td><td>Flux Edge writes, every second</td><td>all 3</td></tr>
+<tr><td>100 to 106</td><td><a href="#trading">Trading message</a></td><td>trading writes, every few seconds to 10 minutes</td><td>all 7</td></tr>
+<tr><td>110 to 111</td><td><a href="#result">Was it accepted?</a></td><td>Flux Edge reads, after a command</td><td>all 2</td></tr>
+<tr><td>0 to 26</td><td><a href="#ratings">Identity and ratings</a></td><td>polled once, on connecting</td><td>16 of 26</td></tr>
+<tr><td>200 to 255</td><td><a href="#reports">Status and measurements</a></td><td>polled, up to once a second</td><td>20 of 41</td></tr>
+<tr><td>130</td><td><a href="#clear">Clear faults</a></td><td>Flux Edge writes, when needed</td><td>1</td></tr>
+</tbody></table>
+<p><b>49 of the 80 registers are required.</b> The other 31 are <a href="#optional">optional</a>: you may answer "not available" for them. They keep their place, because blocks are read whole.</p>
+<h3>Easy to get wrong</h3>
+<ol class="easy">
+<li><b>Addresses start at 0.</b> Address 100 is sent as 100. Some tools count from 1 and show it as 101 or 40101.</li>
+<li><b>65535 (0xFFFF) is a special value</b>: unlimited, none or not available, depending on the register. Zero always means zero. A missing limit is never unlimited.</li>
+<li><b>Contact is judged by numbers that change</b>: the <a href="#sequence">sequence</a> and the <a href="#site_counter">site counter</a>. The same number again does not count.</li>
+</ol>
+<p>This page explains. <code>docs/SPEC.md</code> is the full specification, with a number for each requirement. If the two ever differ, the specification is right.</p>
+<p class="live-note" id="live-note" hidden></p>
+</section>
+
+<section id="connecting">
+<h2>Connecting</h2>
+<dl class="facts">
+<div><dt>Protocol</dt><dd>Modbus TCP. The device is the server, and only ever answers. Flux Edge connects to it, writes the two messages and polls the rest, and may use a connection for each</dd></div>
+<div><dt>Port</dt><dd>1502 unless set otherwise</dd></div>
+<div><dt>Unit id</dt><dd>1 unless set otherwise. Also answer to 255</dd></div>
+<div><dt>Functions</dt><dd><b>03</b> read holding registers, and <b>16</b> write multiple registers. No others</dd></div>
+<div><dt>Connections</dt><dd>At least 4 at once. Close one that has been idle for 30 seconds</dd></div>
+<div><dt>Security</dt><dd>Modbus has no login. Whoever can reach the port can control the device, so allow only those who should</dd></div>
+</dl>
+<h3>Reading a value</h3>
+<table class="plain"><thead><tr><th>Type</th><th>Meaning</th><th>Example</th></tr></thead><tbody>
+<tr><td>u16</td><td>one register, 0 to 65535</td><td>800 in units of 0.1 kW is <b>80.0 kW</b></td></tr>
+<tr><td>i16</td><td>one register that can be negative (two's complement)</td><td>64866 is -670, so in units of 0.1 kW it is <b>-67.0 kW</b></td></tr>
+<tr><td>u32</td><td>two registers, high half first</td><td>1 then 34464 is 100000, so in units of 0.01 kWh it is <b>1000.00 kWh</b></td></tr>
+</tbody></table>
+<p><b>If a value is not available, say so.</b> Send 65535 for a u16, 32768 for an i16, or 4294967295 for a u32, and never 0. A required value may be missing only while its reading is stale.</p>
+<p>Read whole blocks. All values in one answer must come from the same second. Unused addresses inside a block read as 0. The block from 200 to 255 can be read in one request.</p>
+<h3>Refusing a request</h3>
+<table class="plain"><thead><tr><th>Error</th><th>When</th></tr></thead><tbody>
+<tr><td>01</td><td>a function other than 03 or 16</td></tr>
+<tr><td>02</td><td>a read that is not wholly inside one block, or a write to a register that cannot be written</td></tr>
+<tr><td>03</td><td>a value that is not allowed, or a block that was not written whole</td></tr>
+<tr><td>11 (0x0B)</td><td>the wrong unit id</td></tr>
+</tbody></table>
+</section>
+
+<section id="site-limits">
+<h2>The site message</h2>
+<p>Flux Edge protects the supply shared by everything on the site. Once a second it sends the current this device may use now: the site's limit, less a margin, less what the other load is taking, plus what the other solar is giving.</p>
+<table class="registers"><caption>Write all three in one message, once a second.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="site_import_limit"><td>120</td><th scope="row"><a href="#site_import_limit">site_import_limit</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The most current the device may import from the grid now, in any phase. Hold the <b>busiest</b> phase within it, using measured current. Refuse 65535: this limit is never unlimited.</p></td><td class="now"></td></tr>
+<tr id="site_export_limit"><td>121</td><th scope="row"><a href="#site_export_limit">site_export_limit</a> <a class="tag" href="#export">export</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The most current the device may export to the grid now, in any phase. Hold the <b>busiest</b> phase within it, using measured current. Refuse 65535: this limit is never unlimited.</p></td><td class="now"></td></tr>
+<tr id="site_counter"><td>122</td><th scope="row"><a href="#site_counter">site_counter</a></th><td class="type">u16</td><td><p>Goes up by one in every message, and from 65535 to 0. <b>If it stops changing, the signal is lost</b>, even if messages still arrive: the sender has frozen.</p></td><td class="now"></td></tr>
+</tbody></table>
+<ul class="rules">
+<li>A <b>lower</b> limit applies within a second, and the device must be within it 3 seconds after that.</li>
+<li>A <b>higher</b> limit is approached gradually, at the rate set for the site.</li>
+<li>If a vehicle suddenly draws more, cut battery charging at once. Do not wait for the next second.</li>
+<li>Until the first message has been healthy for 60 seconds, take nothing from the grid and send nothing to it.</li>
+</ul>
+<h3 id="lost">If the site message stops</h3>
+<ol class="timeline">
+<li><b>0 s</b> The last message in which the counter changed</li>
+<li><b>4 s</b> Import and export drop to their <a href="#reduced_import_limit">reduced limits</a>, or stay lower if they already were. The mode and trading's limits stay in force</li>
+<li><b>60 min</b> No import and no export. The battery can still supply vehicles</li>
+<li><b>Heard again</b> Wait until it has been healthy for 60 s without a break, then return to the live limit gradually</li>
+</ol>
+<p>From the last good message to being within the reduced limit must take no more than <b>9.1 seconds</b>: 4 for the timer, 1 to act, 0.1 for the message, 3 for the hardware, and 1 allowed for Flux Edge to find its own fault.</p>
+<details><summary>Example, byte by byte</summary>
+<div class="frames"><table class="frame" id="example-site"><caption>The site message: import up to 160 A per phase, no export</caption><tbody><tr><td><code>00 03</code></td><td>message number, chosen by the sender and repeated in the answer</td></tr><tr><td><code>00 00</code></td><td>always zero</td></tr><tr><td><code>00 0d</code></td><td>how many bytes follow</td></tr><tr><td><code>01</code></td><td>unit id</td></tr><tr><td><code>10</code></td><td>function 16, write registers</td></tr><tr><td><code>00 78</code></td><td>start at address 120</td></tr><tr><td><code>00 03</code></td><td>three registers</td></tr><tr><td><code>06</code></td><td>six bytes of values</td></tr><tr><td><code>06 40</code></td><td><b>site_import_limit</b> 1600, which is 160.0 A</td></tr><tr><td><code>00 00</code></td><td><b>site_export_limit</b> 0</td></tr><tr><td><code>00 2a</code></td><td><b>site_counter</b> 42. The next message says 43</td></tr></tbody></table><table class="frame" id="example-site-reply"><caption>The device answers: accepted</caption><tbody><tr><td><code>00 03 00 00 00 06 01</code></td><td>the same message number; six bytes follow; device 1</td></tr><tr><td><code>10 00 78 00 03</code></td><td>function 16 done, from address 120, three registers</td></tr></tbody></table></div>
+</details>
+</section>
+
+<section id="trading">
+<h2>The trading message</h2>
+<p>Trading sends what it wants for the next few minutes. The device keeps to it, second by second, as vehicles and sunshine change.</p>
+<table class="registers"><caption>Write all seven in one message. Trading may send one as often as every second.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="mode" data-special="0:none yet"><td>100</td><th scope="row"><a href="#mode">mode</a></th><td class="type">u16</td><td><p>What to use the battery for until the next command. <a href="#modes">What each mode does</a>. Refuse any other number.</p><ul><li data-v="1"><b>1</b> <code>full-charge</code></li><li data-v="2"><b>2</b> <code>full-discharge</code></li><li data-v="3"><b>3</b> <code>match-load</code></li><li data-v="4"><b>4</b> <code>match-solar</code></li><li data-v="5"><b>5</b> <code>hold</code></li></ul></td><td class="now"></td></tr>
+<tr id="trading_import_limit" data-special="65535:unlimited"><td>101</td><th scope="row"><a href="#trading_import_limit">trading_import_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most the whole device may import from the grid, including battery charging and its own cooling. <b>0</b> imports nothing. <b>65535</b> means trading adds no limit; the site limit and the device's rating still apply.</p></td><td class="now"></td></tr>
+<tr id="trading_export_limit" data-special="65535:unlimited"><td>102</td><th scope="row"><a href="#trading_export_limit">trading_export_limit</a> <a class="tag" href="#export">export</a></th><td class="type">u16, 0.1 kW</td><td><p>The most the whole device may export to the grid. <b>0</b> exports nothing. <b>65535</b> means trading adds no limit. It can never raise export above the device's own rating.</p></td><td class="now"></td></tr>
+<tr id="battery_charge_limit" data-special="65535:unlimited"><td>103</td><th scope="row"><a href="#battery_charge_limit">battery_charge_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most to put into the battery, from <b>solar and the grid together</b>. Solar goes in first, and the grid only adds what is left. Solar over the limit is exported if allowed, and otherwise switched off. At <b>0</b> the battery takes nothing, and can still supply vehicles. <b>65535</b> means trading adds no limit.</p></td><td class="now"></td></tr>
+<tr id="battery_discharge_limit" data-special="65535:unlimited"><td>104</td><th scope="row"><a href="#battery_discharge_limit">battery_discharge_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most to take out of the battery, after taking off any solar arriving at the same moment. At <b>0</b>, solar can still reach the vehicles but the battery level must not fall to supply them. <b>65535</b> means no limit from trading; the reserve still applies.</p></td><td class="now"></td></tr>
+<tr id="stop_energy" data-special="65535:none"><td>105</td><th scope="row"><a href="#stop_energy">stop_energy</a></th><td class="type">u16, 0.1 kWh</td><td><p>Optional. In <code>full-charge</code>, stop charging from the grid at this level. In <code>match-load</code> and <code>full-discharge</code>, stop using the battery first at this level. Then act as <code>match-solar</code> until the next command. Other modes ignore it. <b>65535</b> means none. Refuse a level below the battery's minimum or above its capacity.</p></td><td class="now"></td></tr>
+<tr id="sequence"><td>106</td><th scope="row"><a href="#sequence">sequence</a></th><td class="type">u16</td><td><p>A number that is different in every new command. It is how the device knows that trading is still there: <b>only a new number restarts the 15-minute timer</b>. After 65535 it starts again at 0.</p></td><td class="now"></td></tr>
+</tbody></table>
+<ul class="rules">
+<li>Check all seven registers first. If anything is wrong, change nothing, answer with error 03 and set <a href="#reject_reason">reject_reason</a>.</li>
+<li>The lowest limit always wins: trading's, the site's or the device's own. A limit above the device's rating is accepted, and does nothing.</li>
+<li>The limits stay in force until the next command, or until the <a href="#fallback">fallback</a>. They never run out into unlimited.</li>
+<li>If the same command arrives again with the same sequence number, answer that it succeeded and change nothing.</li>
+<li>Read back, the seven registers show the last command accepted.</li>
+<li>Save the last command, so that it survives a restart. Commands can come every few seconds, so <b>save at most once a minute</b>, or you will wear out the flash memory.</li>
+</ul>
+<h3 id="result">Was it accepted?</h3>
+<table class="registers"><caption>Read only.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="accepted_sequence"><td>110</td><th scope="row"><a href="#accepted_sequence">accepted_sequence</a></th><td class="type">u16</td><td><p>The sequence number of the last command the device accepted. Flux Edge reads it to confirm a command, and after a restart to know which number to send next.</p></td><td class="now"></td></tr>
+<tr id="reject_reason"><td>111</td><th scope="row"><a href="#reject_reason">reject_reason</a></th><td class="type">u16</td><td><p>Why the last command was refused. An accepted command sets it back to 0.</p><ul><li data-v="0"><b>0</b> not refused</li><li data-v="1"><b>1</b> the message did not hold exactly these seven registers</li><li data-v="2"><b>2</b> unknown mode</li><li data-v="3"><b>3</b> stop energy out of range</li><li data-v="4"><b>4</b> sequence number already used, with different contents</li></ul></td><td class="now"></td></tr>
+</tbody></table>
+<details><summary>Example, byte by byte</summary>
+<div class="frames"><table class="frame" id="example-command"><caption>Trading sends: charge from solar only, import at most 80 kW</caption><tbody><tr><td><code>00 01</code></td><td>message number, chosen by the sender and repeated in the answer</td></tr><tr><td><code>00 00</code></td><td>always zero</td></tr><tr><td><code>00 15</code></td><td>how many bytes follow</td></tr><tr><td><code>01</code></td><td>unit id</td></tr><tr><td><code>10</code></td><td>function 16, write registers</td></tr><tr><td><code>00 64</code></td><td>start at address 100</td></tr><tr><td><code>00 07</code></td><td>seven registers</td></tr><tr><td><code>0e</code></td><td>fourteen bytes of values</td></tr><tr><td><code>00 04</code></td><td><b>mode</b> 4, match-solar</td></tr><tr><td><code>03 20</code></td><td><b>trading_import_limit</b> 800, which is 80.0 kW</td></tr><tr><td><code>00 00</code></td><td><b>trading_export_limit</b> 0, send nothing to the grid</td></tr><tr><td><code>ff ff</code></td><td><b>battery_charge_limit</b> unlimited</td></tr><tr><td><code>ff ff</code></td><td><b>battery_discharge_limit</b> unlimited</td></tr><tr><td><code>ff ff</code></td><td><b>stop_energy</b> none</td></tr><tr><td><code>00 08</code></td><td><b>sequence</b> 8</td></tr></tbody></table><div><table class="frame" id="example-command-reply"><caption>The device answers: accepted</caption><tbody><tr><td><code>00 01 00 00 00 06 01</code></td><td>the same message number; six bytes follow; device 1</td></tr><tr><td><code>10 00 64 00 07</code></td><td>function 16 done, from address 100, seven registers</td></tr></tbody></table><table class="frame" id="example-refused-reply"><caption>Or, had it refused</caption><tbody><tr><td><code>00 01 00 00 00 03 01</code></td><td>the same message number; three bytes follow; device 1</td></tr><tr><td><code>90</code></td><td>function 16 with its top bit set: an error</td></tr><tr><td><code>03</code></td><td>error 03, refused. The reason is in register 111</td></tr></tbody></table><table class="frame" id="example-result"><caption>Flux Edge checks: read registers 110 and 111</caption><tbody><tr><td><code>00 02 00 00 00 06 01</code></td><td>message number 2; six bytes follow; device 1</td></tr><tr><td><code>03</code></td><td>function 03, read registers</td></tr><tr><td><code>00 6e 00 02</code></td><td>start at address 110, two registers</td></tr></tbody></table><table class="frame" id="example-result-reply"><caption>The device answers</caption><tbody><tr><td><code>00 02 00 00 00 07 01</code></td><td>the same message number; seven bytes follow; device 1</td></tr><tr><td><code>03 04</code></td><td>function 03, four bytes of values</td></tr><tr><td><code>00 08</code></td><td><b>accepted_sequence</b> 8: that was our command</td></tr><tr><td><code>00 00</code></td><td><b>reject_reason</b> 0: not refused</td></tr></tbody></table></div></div>
+</details>
+<h3 id="modes">Modes</h3>
+<p>A mode says which source supplies the vehicles first, and what happens to the battery and the solar. The limits apply in every mode.</p>
+<table class="plain"><thead><tr><th>Mode</th><th>In short</th><th>Vehicles are supplied by</th><th>Battery</th><th>Solar the vehicles do not use</th></tr></thead><tbody>
+<tr><td>1 <code>full-charge</code></td><td>fill the battery</td><td>grid, then battery</td><td>charges from solar and spare grid power</td><td>stored</td></tr>
+<tr><td>2 <code>full-discharge</code></td><td>empty the battery</td><td>battery, then grid</td><td>supplies vehicles, then exports all it may</td><td>exported, then stored</td></tr>
+<tr><td>3 <code>match-load</code></td><td>run vehicles from the battery</td><td>battery, then grid</td><td>gives just what the vehicles take</td><td>stored</td></tr>
+<tr><td>4 <code>match-solar</code></td><td>charge from the sun only</td><td>grid, then battery</td><td>charges from solar only</td><td>stored</td></tr>
+<tr><td>5 <code>hold</code></td><td>keep the battery level</td><td>solar, then grid, then battery</td><td>rests, unless vehicles need more</td><td>exported, or switched off</td></tr>
+</tbody></table>
+<ul class="rules">
+<li>Vehicles always come before charging the battery.</li>
+<li>In every mode the battery stops discharging at the <a href="#reserve">reserve</a>. <code>match-load</code> and <code>full-discharge</code> then act as <code>match-solar</code>. Discharge again only once the battery is a little above the reserve, by a margin you set, so that it does not keep switching.</li>
+<li>When there is not enough, vehicles charge more slowly. Changing mode must not interrupt them.</li>
+<li>Solar that cannot be used or stored is exported if allowed, and otherwise switched off.</li>
+<li>A device that cannot export treats <code>full-discharge</code> as <code>match-load</code>. A device with no chargers treats <code>match-load</code> as <code>hold</code>.</li>
+</ul>
+<p>The exact sums, with worked examples, are in <code>docs/SPEC.md</code>, section 4.</p>
+<h3 id="fallback">If the trading message stops</h3>
+<ol class="timeline">
+<li><b>0 s</b> The last command with a new sequence number</li>
+<li><b>15 min</b> The <b>fallback</b>: <code>match-solar</code>, with import and export at their reduced limits, and no limit on charging, or on discharging down to the reserve</li>
+<li><b>Next command</b> Ends the fallback at once</li>
+</ol>
+<p>A trading limit of 0 therefore rises to the reduced limit in the fallback, and never to unlimited. The site limit still applies.</p>
+</section>
+
+<section id="reports">
+<h2>What Flux Edge can read</h2>
+<p><b>These registers are read only, and are polled.</b> The device never sends anything by itself: it only answers when asked. Keep every value up to date once a second, ready for the next poll.</p>
+<h3 id="status">What it is doing, and why</h3>
+<table class="registers"><caption>Status. Read only.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="mode_in_effect"><td>201</td><th scope="row"><a href="#mode_in_effect">mode_in_effect</a></th><td class="type">u16</td><td><p>What the device is doing now. It differs from the mode requested when the battery is at its reserve, the stop energy is reached, contact is lost, or the device cannot do what was asked.</p><ul><li data-v="1"><b>1</b> <code>full-charge</code></li><li data-v="2"><b>2</b> <code>full-discharge</code></li><li data-v="3"><b>3</b> <code>match-load</code></li><li data-v="4"><b>4</b> <code>match-solar</code></li><li data-v="5"><b>5</b> <code>hold</code></li></ul></td><td class="now"></td></tr>
+<tr id="control_state"><td>202</td><th scope="row"><a href="#control_state">control_state</a></th><td class="type">u16</td><td><p>Whether the device is following trading.</p><ul><li data-v="0"><b>0</b> starting: restarted, and no command since</li><li data-v="1"><b>1</b> following trading</li><li data-v="2"><b>2</b> offline: using the fallback</li></ul></td><td class="now"></td></tr>
+<tr id="site_signal_state"><td>203</td><th scope="row"><a href="#site_signal_state">site_signal_state</a></th><td class="type">u16</td><td><p>What the device makes of the site message.</p><ul><li data-v="0"><b>0</b> never heard: no grid power</li><li data-v="1"><b>1</b> healthy</li><li data-v="2"><b>2</b> lost: using the reduced limit</li><li data-v="3"><b>3</b> lost for too long: no grid power</li><li data-v="4"><b>4</b> recovering: heard again, and waiting to be sure</li></ul></td><td class="now"></td></tr>
+<tr id="since_site_signal" data-special="65534:never, or over 18 hours"><td>204</td><th scope="row"><a href="#since_site_signal">since_site_signal</a></th><td class="type">u16, s</td><td><p>Time since the site counter last changed. Stops at 65534, which also means never.</p></td><td class="now"></td></tr>
+<tr id="since_trading_command" data-special="65534:never, or over 18 hours"><td>205</td><th scope="row"><a href="#since_trading_command">since_trading_command</a></th><td class="type">u16, s</td><td><p>Time since the last new command. Stops at 65534, which also means never.</p></td><td class="now"></td></tr>
+<tr id="faults"><td>206</td><th scope="row"><a href="#faults">faults</a></th><td class="type">u32</td><td><p>One bit for each fault. 0 means none. <a href="#fault-list">What each fault means</a>.</p></td><td class="now"></td></tr>
+<tr id="limited_by" data-special="0:nothing"><td>208</td><th scope="row"><a href="#limited_by">limited_by</a></th><td class="type">u16</td><td><p>What is setting the limits below. Several bits can be on at once: at least one for each of import, charge and discharge, and for export if the device can export.</p><ul><li data-b="0"><b>0</b> import: trading's limit, or the fallback</li><li data-b="1"><b>1</b> import: Flux Edge site limit</li><li data-b="2"><b>2</b> import: the maximum import setting</li><li data-b="3"><b>3</b> import: the device's rating</li><li data-b="4"><b>4</b> discharge: trading's limit</li><li data-b="5"><b>5</b> discharge: the reserve</li><li data-b="6"><b>6</b> discharge: the battery's rating, or what it allows now</li><li data-b="7"><b>7</b> import: rising slowly to a higher limit</li><li data-b="8"><b>8</b> no grid, or a fault has stopped the grid converter</li><li data-b="9"><b>9</b> export: trading's limit, or the fallback</li><li data-b="10"><b>10</b> export: Flux Edge site limit</li><li data-b="11"><b>11</b> export: the device's rating</li><li data-b="12"><b>12</b> export: rising slowly to a higher limit</li><li data-b="13"><b>13</b> charge: trading's limit</li><li data-b="14"><b>14</b> charge: the battery's rating, or what it allows now</li></ul></td><td class="now"></td></tr>
+<tr id="effective_import_limit"><td>209</td><th scope="row"><a href="#effective_import_limit">effective_import_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The import limit in force now: the lowest of trading's, the site's and the device's own.</p></td><td class="now"></td></tr>
+<tr id="effective_discharge_limit"><td>211</td><th scope="row"><a href="#effective_discharge_limit">effective_discharge_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most the battery may give now. 0 at or below the reserve.</p></td><td class="now"></td></tr>
+<tr id="effective_charge_limit"><td>212</td><th scope="row"><a href="#effective_charge_limit">effective_charge_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most that may go into the battery now, from solar and the grid together. 0 when it is full.</p></td><td class="now"></td></tr>
+<tr id="effective_export_limit"><td>215</td><th scope="row"><a href="#effective_export_limit">effective_export_limit</a> <a class="tag" href="#export">export</a></th><td class="type">u16, 0.1 kW</td><td><p>The export limit in force now: the lowest of trading's, the site's and the device's own.</p></td><td class="now"></td></tr>
+<tr id="uptime"><td>254</td><th scope="row"><a href="#uptime">uptime</a></th><td class="type">u32, s</td><td><p>Time since the control software started. If it goes down, the device has restarted.</p></td><td class="now"></td></tr>
+</tbody></table>
+<h3 id="measurements">Measurements</h3>
+<table class="registers"><caption>Values from the last second. Read only.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="grid_power" data-special="32768:not available"><td>220</td><th scope="row"><a href="#grid_power">grid_power</a></th><td class="type">i16, 0.1 kW</td><td><p>Power at the device's grid supply. <b>+ import, - export.</b> Includes the device's own consumption.</p></td><td class="now"></td></tr>
+<tr id="grid_current_l1" data-special="65535:not available"><td>221</td><th scope="row"><a href="#grid_current_l1">grid_current_l1</a></th><td class="type">u16, 0.1 A</td><td><p>Current in phase 1, always positive, whichever way it flows.</p></td><td class="now"></td></tr>
+<tr id="grid_current_l2" data-special="65535:not available"><td>222</td><th scope="row"><a href="#grid_current_l2">grid_current_l2</a></th><td class="type">u16, 0.1 A</td><td><p>Current in phase 2, always positive, whichever way it flows.</p></td><td class="now"></td></tr>
+<tr id="grid_current_l3" data-special="65535:not available"><td>223</td><th scope="row"><a href="#grid_current_l3">grid_current_l3</a></th><td class="type">u16, 0.1 A</td><td><p>Current in phase 3, always positive, whichever way it flows.</p></td><td class="now"></td></tr>
+<tr id="solar_power" data-special="65535:not available"><td>227</td><th scope="row"><a href="#solar_power">solar_power</a></th><td class="type">u16, 0.1 kW</td><td><p>Solar being used now. 0 if none is fitted.</p></td><td class="now"></td></tr>
+<tr id="battery_power" data-special="32768:not available"><td>228</td><th scope="row"><a href="#battery_power">battery_power</a></th><td class="type">i16, 0.1 kW</td><td><p>Net battery power. <b>+ discharging, - charging.</b></p></td><td class="now"></td></tr>
+<tr id="vehicle_power" data-special="65535:not available"><td>229</td><th scope="row"><a href="#vehicle_power">vehicle_power</a></th><td class="type">u16, 0.1 kW</td><td><p>Power going to all vehicles together.</p></td><td class="now"></td></tr>
+<tr id="stored_energy" data-special="65535:not available"><td>232</td><th scope="row"><a href="#stored_energy">stored_energy</a></th><td class="type">u16, 0.1 kWh</td><td><p>Usable energy in the battery, to 0.5 % of capacity or better. Flux Edge plans with this figure.</p></td><td class="now"></td></tr>
+</tbody></table>
+<h3 id="ratings">Identity and ratings</h3>
+<p>Flux Edge plans with the ratings, so they must be true. None can be changed over Modbus: they are set on the device.</p>
+<table class="registers"><caption>Read once on connecting. Read only.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="map_id"><td>0</td><th scope="row"><a href="#map_id">map_id</a></th><td class="type">u16</td><td><p>Always 17998 (0x464E). A client reads this first, to be sure it has reached the right kind of device.</p></td><td class="now"></td></tr>
+<tr id="map_major"><td>1</td><th scope="row"><a href="#map_major">map_major</a></th><td class="type">u16</td><td><p>Version of this register list, before the point. Now 0.</p></td><td class="now"></td></tr>
+<tr id="map_minor"><td>2</td><th scope="row"><a href="#map_minor">map_minor</a></th><td class="type">u16</td><td><p>The same, after the point. Now 4.</p></td><td class="now"></td></tr>
+<tr id="features" data-special="0:none"><td>8</td><th scope="row"><a href="#features">features</a></th><td class="type">u16</td><td><p>What the device has.</p><ul><li data-b="0"><b>0</b> solar</li><li data-b="1"><b>1</b> can export</li><li data-b="2"><b>2</b> grid trip input</li><li data-b="3"><b>3</b> virtual hardware. Never set this on a real device</li></ul></td><td class="now"></td></tr>
+<tr id="capacity"><td>9</td><th scope="row"><a href="#capacity">capacity</a></th><td class="type">u16, 0.1 kWh</td><td><p>Usable battery capacity.</p></td><td class="now"></td></tr>
+<tr id="reserve"><td>11</td><th scope="row"><a href="#reserve">reserve</a></th><td class="type">u16, 0.1 kWh</td><td><p>The level at which all battery discharge must stop, in every mode.</p></td><td class="now"></td></tr>
+<tr id="grid_import_rating"><td>12</td><th scope="row"><a href="#grid_import_rating">grid_import_rating</a></th><td class="type">u16, 0.1 kW</td><td><p>The most the device can import from the grid.</p></td><td class="now"></td></tr>
+<tr id="battery_charge_rating"><td>13</td><th scope="row"><a href="#battery_charge_rating">battery_charge_rating</a></th><td class="type">u16, 0.1 kW</td><td><p>The most the battery can take.</p></td><td class="now"></td></tr>
+<tr id="battery_discharge_rating"><td>14</td><th scope="row"><a href="#battery_discharge_rating">battery_discharge_rating</a></th><td class="type">u16, 0.1 kW</td><td><p>The most the battery can give.</p></td><td class="now"></td></tr>
+<tr id="battery_converter_rating"><td>15</td><th scope="row"><a href="#battery_converter_rating">battery_converter_rating</a></th><td class="type">u16, 0.1 kW</td><td><p>The most that battery and solar together can send to vehicles and the grid.</p></td><td class="now"></td></tr>
+<tr id="solar_rating"><td>16</td><th scope="row"><a href="#solar_rating">solar_rating</a></th><td class="type">u16, 0.1 kW</td><td><p>0 if none is fitted.</p></td><td class="now"></td></tr>
+<tr id="vehicle_rating"><td>17</td><th scope="row"><a href="#vehicle_rating">vehicle_rating</a></th><td class="type">u16, 0.1 kW</td><td><p>All chargers together. 0 if there are none.</p></td><td class="now"></td></tr>
+<tr id="max_import"><td>18</td><th scope="row"><a href="#max_import">max_import</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The import limit set for this site when the device was installed.</p></td><td class="now"></td></tr>
+<tr id="reduced_import_limit"><td>19</td><th scope="row"><a href="#reduced_import_limit">reduced_import_limit</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The import limit used when contact is lost.</p></td><td class="now"></td></tr>
+<tr id="grid_export_rating"><td>25</td><th scope="row"><a href="#grid_export_rating">grid_export_rating</a> <a class="tag" href="#export">export</a></th><td class="type">u16, 0.1 kW</td><td><p>The most the device can export to the grid. 0 if it cannot export.</p></td><td class="now"></td></tr>
+<tr id="reduced_export_limit"><td>26</td><th scope="row"><a href="#reduced_export_limit">reduced_export_limit</a> <a class="tag" href="#export">export</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The export limit used when contact is lost.</p></td><td class="now"></td></tr>
+</tbody></table>
+<h3 id="optional">Optional registers</h3>
+<p>Report these if you have them. They help to find faults and to plan better, but nothing depends on them. For any you leave out, <b>always answer "not available"</b>: 65535, or 32768 for an i16, or 4294967295 for a u32.</p>
+<details><summary>Show the 31 optional registers</summary>
+<table class="registers"><caption>More status.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="mode_requested" data-optional data-special="0:none yet"><td>200</td><th scope="row"><a href="#mode_requested">mode_requested</a></th><td class="type">u16</td><td><p>The mode in the last accepted command. 0 if there has been none.</p><ul><li data-v="1"><b>1</b> <code>full-charge</code></li><li data-v="2"><b>2</b> <code>full-discharge</code></li><li data-v="3"><b>3</b> <code>match-load</code></li><li data-v="4"><b>4</b> <code>match-solar</code></li><li data-v="5"><b>5</b> <code>hold</code></li></ul></td><td class="now"></td></tr>
+<tr id="effective_site_import_limit" data-optional><td>210</td><th scope="row"><a href="#effective_site_import_limit">effective_site_import_limit</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The site part of that, after any loss of signal.</p></td><td class="now"></td></tr>
+<tr id="vehicle_available" data-optional><td>213</td><th scope="row"><a href="#vehicle_available">vehicle_available</a></th><td class="type">u16, 0.1 kW</td><td><p>The power on offer to all vehicles together. The chargers must keep within it. 0 on a device with no chargers.</p></td><td class="now"></td></tr>
+<tr id="vehicle_held_back" data-optional><td>214</td><th scope="row"><a href="#vehicle_held_back">vehicle_held_back</a></th><td class="type">u16, 0.1 kW</td><td><p>What the vehicles want beyond that. Above 0 means they are charging more slowly than they could.</p></td><td class="now"></td></tr>
+<tr id="effective_site_export_limit" data-optional><td>216</td><th scope="row"><a href="#effective_site_export_limit">effective_site_export_limit</a> <a class="tag" href="#export">export</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The site part of that, after any loss of signal.</p></td><td class="now"></td></tr>
+</tbody></table>
+<table class="registers"><caption>More measurements.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="grid_voltage_l1" data-optional><td>224</td><th scope="row"><a href="#grid_voltage_l1">grid_voltage_l1</a></th><td class="type">u16, 0.1 V</td><td><p>Voltage of phase 1 to neutral. If any phase falls below half its normal voltage, treat the grid as down.</p></td><td class="now"></td></tr>
+<tr id="grid_voltage_l2" data-optional><td>225</td><th scope="row"><a href="#grid_voltage_l2">grid_voltage_l2</a></th><td class="type">u16, 0.1 V</td><td><p>Voltage of phase 2 to neutral.</p></td><td class="now"></td></tr>
+<tr id="grid_voltage_l3" data-optional><td>226</td><th scope="row"><a href="#grid_voltage_l3">grid_voltage_l3</a></th><td class="type">u16, 0.1 V</td><td><p>Voltage of phase 3 to neutral.</p></td><td class="now"></td></tr>
+<tr id="vehicle_demand" data-optional><td>230</td><th scope="row"><a href="#vehicle_demand">vehicle_demand</a></th><td class="type">u16, 0.1 kW</td><td><p>What the vehicles would take if nothing limited them.</p></td><td class="now"></td></tr>
+<tr id="vehicles_connected" data-optional><td>231</td><th scope="row"><a href="#vehicles_connected">vehicles_connected</a></th><td class="type">u16</td><td><p>How many are plugged in, whether or not they are charging.</p></td><td class="now"></td></tr>
+<tr id="state_of_charge" data-optional><td>233</td><th scope="row"><a href="#state_of_charge">state_of_charge</a></th><td class="type">u16, 0.1 %</td><td><p>Stored energy as a share of capacity.</p></td><td class="now"></td></tr>
+<tr id="highest_cell_temperature" data-optional><td>234</td><th scope="row"><a href="#highest_cell_temperature">highest_cell_temperature</a></th><td class="type">i16, 0.1 °C</td><td><p>The hottest cell in the battery.</p></td><td class="now"></td></tr>
+<tr id="reading_age" data-optional><td>235</td><th scope="row"><a href="#reading_age">reading_age</a></th><td class="type">u16, 0.1 s</td><td><p>How old the grid or battery reading is, whichever is older. It should stay near 0. At 3 s the device raises a fault.</p></td><td class="now"></td></tr>
+<tr id="own_consumption" data-optional><td>236</td><th scope="row"><a href="#own_consumption">own_consumption</a></th><td class="type">u16, 0.1 kW</td><td><p>Cooling, controls and anything else the device uses itself.</p></td><td class="now"></td></tr>
+</tbody></table>
+<table class="registers"><caption>Energy counters. Totals that only rise. They survive a restart, and go back to 0 at the top of their range. They are for control, not for billing.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="energy_import" data-optional><td>240</td><th scope="row"><a href="#energy_import">energy_import</a></th><td class="type">u32, 0.01 kWh</td><td><p>Energy imported from the grid.</p></td><td class="now"></td></tr>
+<tr id="energy_solar" data-optional><td>242</td><th scope="row"><a href="#energy_solar">energy_solar</a></th><td class="type">u32, 0.01 kWh</td><td><p>Solar energy used, wherever it went. Solar that was switched off is not counted.</p></td><td class="now"></td></tr>
+<tr id="energy_charge" data-optional><td>244</td><th scope="row"><a href="#energy_charge">energy_charge</a></th><td class="type">u32, 0.01 kWh</td><td><p>Energy that went into the battery.</p></td><td class="now"></td></tr>
+<tr id="energy_discharge" data-optional><td>246</td><th scope="row"><a href="#energy_discharge">energy_discharge</a></th><td class="type">u32, 0.01 kWh</td><td><p>Energy that came out of the battery.</p></td><td class="now"></td></tr>
+<tr id="energy_vehicles" data-optional><td>248</td><th scope="row"><a href="#energy_vehicles">energy_vehicles</a></th><td class="type">u32, 0.01 kWh</td><td><p>Energy delivered to all vehicles.</p></td><td class="now"></td></tr>
+<tr id="energy_boost" data-optional><td>250</td><th scope="row"><a href="#energy_boost">energy_boost</a></th><td class="type">u32, 0.01 kWh</td><td><p>The part of battery discharge used to top up the grid, in <code>full-charge</code>, <code>match-solar</code> and <code>hold</code>.</p></td><td class="now"></td></tr>
+<tr id="energy_export" data-optional><td>252</td><th scope="row"><a href="#energy_export">energy_export</a> <a class="tag" href="#export">export</a></th><td class="type">u32, 0.01 kWh</td><td><p>Energy exported to the grid.</p></td><td class="now"></td></tr>
+</tbody></table>
+<table class="registers"><caption>More about the device.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="software_major" data-optional><td>3</td><th scope="row"><a href="#software_major">software_major</a></th><td class="type">u16</td><td><p>Version of the control software: your own version, if it is your own firmware.</p></td><td class="now"></td></tr>
+<tr id="software_minor" data-optional><td>4</td><th scope="row"><a href="#software_minor">software_minor</a></th><td class="type">u16</td><td><p>The same, second number.</p></td><td class="now"></td></tr>
+<tr id="software_patch" data-optional><td>5</td><th scope="row"><a href="#software_patch">software_patch</a></th><td class="type">u16</td><td><p>The same, third number.</p></td><td class="now"></td></tr>
+<tr id="settings_checksum" data-optional><td>6</td><th scope="row"><a href="#settings_checksum">settings_checksum</a></th><td class="type">u32</td><td><p>A number that changes whenever a rating, limit or timer changes. It lets Simtricity see from afar that someone has changed a setting.</p></td><td class="now"></td></tr>
+<tr id="minimum_energy" data-optional><td>10</td><th scope="row"><a href="#minimum_energy">minimum_energy</a></th><td class="type">u16, 0.1 kWh</td><td><p>The level the battery's own protection stops at.</p></td><td class="now"></td></tr>
+<tr id="signal_timeout" data-optional><td>20</td><th scope="row"><a href="#signal_timeout">signal_timeout</a></th><td class="type">u16, 0.1 s</td><td><p>How long without a site message before it counts as lost. Normally 4 s.</p></td><td class="now"></td></tr>
+<tr id="reduced_limit_hold" data-optional><td>21</td><th scope="row"><a href="#reduced_limit_hold">reduced_limit_hold</a></th><td class="type">u16, s</td><td><p>How long the reduced limit may then be used before grid power stops. Normally 3600 s.</p></td><td class="now"></td></tr>
+<tr id="recovery" data-optional><td>22</td><th scope="row"><a href="#recovery">recovery</a></th><td class="type">u16, s</td><td><p>How long the site message must be healthy before it is trusted again. Normally 60 s.</p></td><td class="now"></td></tr>
+<tr id="command_timeout" data-optional><td>23</td><th scope="row"><a href="#command_timeout">command_timeout</a></th><td class="type">u16, s</td><td><p>How long without a new command before the fallback. Normally 900 s.</p></td><td class="now"></td></tr>
+<tr id="grid_response" data-optional><td>24</td><th scope="row"><a href="#grid_response">grid_response</a></th><td class="type">u16, 0.1 s</td><td><p>How long the grid converter takes to reach a new lower limit. At most 3 s with the normal timers.</p></td><td class="now"></td></tr>
+</tbody></table>
+</details>
+</section>
+
+<section id="fault-list">
+<h2>Faults and restarts</h2>
+<p>Each fault is one bit of <a href="#faults">faults</a>, register 206. <b>A grid fault must not stop the battery supplying vehicles, and a battery fault must not stop the grid.</b></p>
+<table class="plain" id="faults-table"><thead><tr><th>Bit</th><th>Fault</th><th>Cause</th><th>What the device does</th></tr></thead><tbody>
+<tr data-fault="0"><td>0</td><td><code>grid_reading_stale</code></td><td>No new grid reading for 3 seconds</td><td>Stops grid import and export</td></tr><tr data-fault="1"><td>1</td><td><code>battery_reading_stale</code></td><td>No new battery reading for 3 seconds</td><td>Stops battery charge and discharge, and solar</td></tr><tr data-fault="2"><td>2</td><td><code>hardware_link_lost</code></td><td>The control software has not heard from the hardware for 3 seconds</td><td>Asks for no grid power. The hardware must also stop its grid converter by itself</td></tr><tr data-fault="3"><td>3</td><td><code>grid_not_following</code></td><td>Grid power stayed more than 2 % over its limit for longer than the response time plus 1 second</td><td>Stops the grid converter <b>until the fault is cleared</b>, even through a restart</td></tr><tr data-fault="4"><td>4</td><td><code>battery_unavailable</code></td><td>The battery is out of service</td><td>Vehicles run from the grid only. Solar is off</td></tr><tr data-fault="5"><td>5</td><td><code>grid_trip_active</code></td><td>The grid trip input is on</td><td>Vehicles run from the battery only</td></tr><tr data-fault="6"><td>6</td><td><code>hardware_fault</code></td><td>The hardware reports some other fault</td><td>Whatever the hardware still allows</td></tr><tr data-fault="7"><td>7</td><td><code>storage_failed</code></td><td>The last command or the counters cannot be saved</td><td>Carries on, and reports it</td></tr>
+</tbody></table>
+<p>All of them clear by themselves when the cause goes, except <code>grid_not_following</code>.</p>
+<h3 id="clear">Clearing a fault</h3>
+<table class="registers"><caption>Write.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="clear_faults"><td>130</td><th scope="row"><a href="#clear_faults">clear_faults</a></th><td class="type">u16</td><td><p>Write 1 to clear faults whose cause has gone. Refuse any other value. It reads back as 0. Only <code>grid_not_following</code> needs this; the rest clear by themselves.</p></td><td class="now"></td></tr>
+</tbody></table>
+<h3>If the device restarts</h3>
+<p>No import and no export until the site message has been healthy for 60 seconds. Use <code>match-solar</code> with the saved limits until a new command arrives, and start the 15-minute trading timer from the restart. A device that has never had a command starts with every limit at 0.</p>
+<h3>If the control loop stops</h3>
+<p><b>The hardware must stop its grid converter by itself</b> if the control loop neither reads nor writes for 5 seconds. A read alone counts, so <b>a control loop that cannot get its limits through must stop reading too</b>. No register can do this for you.</p>
+</section>
+
+<section id="export">
+<h2>Export</h2>
+<p>Registers marked <span class="tag">export</span> matter only to a device that can send power to the grid. <b>If yours cannot, they are still there</b>, because each block is written and read whole:</p>
+<ul class="rules">
+<li>Accept any <a href="#trading_export_limit">trading_export_limit</a> and <a href="#site_export_limit">site_export_limit</a>, and never export.</li>
+<li>Report 0 for <a href="#grid_export_rating">grid_export_rating</a> and the other export registers, and leave bit 1 of <a href="#features">features</a> off.</li>
+</ul>
+<p>If it can export, the lowest of the device's rating, trading's limit and the site limit applies. Export follows the same timers as import, with a <a href="#reduced_export_limit">reduced limit</a> of its own that is 0 unless set. Never export when the grid is down.</p>
+</section>
+
+<section id="testing">
+<h2>Build order and testing</h2>
+<p>Each step can be tested before the next.</p>
+<ol class="easy">
+<li><b>Identity, status and measurements.</b> Check them with <code>vflux --at &lt;address:port&gt; status</code>.</li>
+<li><b>The site message and its timer.</b> Do this before anything takes grid power.</li>
+<li><b>The trading message</b>, with its checks and refusals.</li>
+<li><b>Modes and the reserve.</b></li>
+<li><b>The trading timer, the fallback and saving across a restart.</b></li>
+<li><b>Faults.</b></li>
+</ol>
+<p>Then run the acceptance tests against your device. <b>They take control of it</b>, so stop any other client first:</p>
+<pre class="run">vflux --at &lt;address:port&gt; test --report report.txt</pre>
+<p>On a real device T-04, T-05 and T-14 run by themselves, and need only the required registers. The rest need vehicles to arrive or parts to fail, so they are reported as skipped, never as passed. Do those by hand, or against a simulator of your device: <code>docs/TESTING.md</code> says how, and which three to do first.</p>
+</section>
+</main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

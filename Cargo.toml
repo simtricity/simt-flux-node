@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/fluxnode-core", "crates/fluxnode-modbus", "crates/fluxnode", "crates/vflux"]
+
+[workspace.package]
+version = "0.4.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+authors = ["Simtricity Limited"]
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+fluxnode-core = { path = "crates/fluxnode-core" }
+fluxnode-modbus = { path = "crates/fluxnode-modbus" }
+
+# A fault in any thread stops the whole program. The hardware then stops the grid converter itself
+# (FN-091), which is safer than running on with part of the program missing.
+[profile.release]
+panic = "abort"

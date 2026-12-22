@@ -1,0 +1,9 @@
+/target
+*.log
+.env
+.DS_Store
+# Real site settings never belong in this repo
+/local/
+*.site.toml
+# Written by fluxnode
+*-state.toml

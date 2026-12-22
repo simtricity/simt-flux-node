@@ -1,0 +1,9 @@
+[package]
+name = "fluxnode-core"
+description = "Flux Node control logic: modes, limits, lost contact and faults. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true

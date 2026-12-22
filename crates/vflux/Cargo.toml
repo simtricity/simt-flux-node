@@ -1,0 +1,16 @@
+[package]
+name = "vflux"
+description = "Demonstrates and tests a running node over Modbus TCP."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+fluxnode-core.workspace = true
+fluxnode-modbus.workspace = true

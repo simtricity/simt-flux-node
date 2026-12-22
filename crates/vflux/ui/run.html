@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run the node on your device</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="docs">
+<header>
+  <h1>Run the node on your device</h1>
+  <nav aria-label="Pages"><a href="./">Test page</a><a href="run.html" aria-current="page">On the device</a><a href="remote.html">Remote</a><a href="build.html">Build your own</a></nav>
+  <p class="quiet">Register list version 0.4</p>
+</header>
+<div id="doc">
+<nav id="contents" aria-label="Contents"><ol>
+<li><a href="#sees">What the node sees</a></li><li><a href="#in">What comes in</a></li><li><a href="#out">What Flux Edge can read</a></li><li><a href="#quiet">If Flux Edge goes quiet</a></li><li><a href="#hardware">Your side: the hardware</a></li><li><a href="#check">Connect and check</a></li>
+</ol></nav>
+<main>
+<section id="sees">
+<h2>What the node sees</h2>
+<p class="lead">You run <code>fluxnode</code> on the device's own controller. <b>The Modbus side is already done.</b> Your part is the link to your hardware.</p>
+<svg id="picture" viewBox="0 0 760 330" role="img" aria-label="Trading sends a mode and limits every few seconds to 10 minutes. Flux Edge also sends the site limits every second. The node carries them out through the hardware, and answers when Flux Edge polls it.">
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>
+  <g class="box"><rect x="2" y="2" width="366" height="56" rx="10"/><text x="185" y="36">Flux Edge: trading</text></g>
+  <g class="box"><rect x="392" y="2" width="366" height="56" rx="10"/><text x="575" y="36">Flux Edge: site limits</text></g>
+  <g class="box device"><rect x="2" y="132" width="756" height="70" rx="10"/><text x="380" y="164">Flux Node: the control loop</text><text class="small" x="380" y="184">once a second</text></g>
+  <g class="box"><rect x="2" y="272" width="756" height="56" rx="10"/><text x="380" y="306">Your hardware: grid converter, battery, chargers, solar</text></g>
+  <path marker-end="url(#tip)" d="M40,58 V128"/><text class="label left" x="52" y="88">mode and limits, every</text><text class="label left" x="52" y="106">few seconds to 10 minutes</text>
+  <path marker-start="url(#tip)" d="M290,62 V132"/><text class="label left" x="302" y="88">read only,</text><text class="label left" x="302" y="106">when polled</text>
+  <path marker-end="url(#tip)" d="M430,58 V128"/><text class="label left" x="442" y="110">limits, every second</text>
+  <text class="small right" x="756" y="82">Modbus TCP: already done</text>
+  <path marker-end="url(#tip)" d="M40,202 V268"/><text class="label left" x="52" y="241">limits to keep to</text>
+  <path marker-start="url(#tip)" d="M290,206 V272"/><text class="label left" x="302" y="241">readings</text>
+  <text class="small right" x="756" y="241">read and write: you build this</text>
+</svg>
+<p>The node knows only what is on this page: two messages from Flux Edge, and the readings from your hardware. The grid connection, the other load and solar on the site, and the prices are all Flux Edge's work.</p>
+<p>Use this page to see what the node was told and what it is doing about it. If your controller cannot run our program, see <a href="remote.html">Run the node remotely</a>. If your own firmware is to do its job, see <a href="build.html">Build your own</a>.</p>
+<p class="live-note" id="live-note" hidden></p>
+</section>
+
+<section id="in">
+<h2>What comes in</h2>
+<table class="registers"><caption><b>Trading</b> sends these seven in one message, every few seconds to 10 minutes.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="mode" data-special="0:none yet"><td>100</td><th scope="row"><a href="build.html#mode">mode</a></th><td class="type">u16</td><td><p>What to use the battery for.</p><ul><li data-v="1"><b>1</b> <code>full-charge</code>: fill the battery</li><li data-v="2"><b>2</b> <code>full-discharge</code>: empty it</li><li data-v="3"><b>3</b> <code>match-load</code>: run vehicles from it</li><li data-v="4"><b>4</b> <code>match-solar</code>: charge it from the sun only</li><li data-v="5"><b>5</b> <code>hold</code>: keep its level</li></ul></td><td class="now"></td></tr>
+<tr id="trading_import_limit" data-special="65535:unlimited"><td>101</td><th scope="row"><a href="build.html#trading_import_limit">trading_import_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most to import from the grid.</p></td><td class="now"></td></tr>
+<tr id="trading_export_limit" data-special="65535:unlimited"><td>102</td><th scope="row"><a href="build.html#trading_export_limit">trading_export_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most to export to the grid.</p></td><td class="now"></td></tr>
+<tr id="battery_charge_limit" data-special="65535:unlimited"><td>103</td><th scope="row"><a href="build.html#battery_charge_limit">battery_charge_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most to put into the battery, from solar and the grid together.</p></td><td class="now"></td></tr>
+<tr id="battery_discharge_limit" data-special="65535:unlimited"><td>104</td><th scope="row"><a href="build.html#battery_discharge_limit">battery_discharge_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The most to take out of the battery.</p></td><td class="now"></td></tr>
+<tr id="stop_energy" data-special="65535:none"><td>105</td><th scope="row"><a href="build.html#stop_energy">stop_energy</a></th><td class="type">u16, 0.1 kWh</td><td><p>Where to stop charging or discharging.</p></td><td class="now"></td></tr>
+<tr id="sequence"><td>106</td><th scope="row"><a href="build.html#sequence">sequence</a></th><td class="type">u16</td><td><p>A new number in every command. It shows that trading is still there.</p></td><td class="now"></td></tr>
+</tbody></table>
+<table class="registers"><caption><b>Site limits</b> are these three in one message, every second.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="site_import_limit"><td>120</td><th scope="row"><a href="build.html#site_import_limit">site_import_limit</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The most this device may import from the grid now.</p></td><td class="now"></td></tr>
+<tr id="site_export_limit"><td>121</td><th scope="row"><a href="build.html#site_export_limit">site_export_limit</a></th><td class="type">u16, 0.1 A per phase</td><td><p>The most this device may export to the grid now.</p></td><td class="now"></td></tr>
+<tr id="site_counter"><td>122</td><th scope="row"><a href="build.html#site_counter">site_counter</a></th><td class="type">u16</td><td><p>Goes up by one each time. It shows that Flux Edge is still there.</p></td><td class="now"></td></tr>
+</tbody></table>
+<p>The lowest limit always wins, whether it is trading's, the site's or the device's own.</p>
+</section>
+
+<section id="out">
+<h2>What Flux Edge can read</h2>
+<p><b>These registers are read only, and must be polled.</b> Modbus has no way for the node to send anything by itself: it only answers when asked. Flux Edge therefore learns of a change, even a fault, the next time it polls.</p>
+<p>They are the lines of the node's box on the <a href="./">test page</a>. <a href="build.html#reports">Build your own</a> lists the rest.</p>
+<table class="registers"><caption>Read only. Poll them as often as once a second.</caption><thead><tr><th>Address</th><th>Name</th><th>Type, unit</th><th>What it does</th><th class="now">Now</th></tr></thead><tbody>
+<tr id="mode_in_effect"><td>201</td><th scope="row"><a href="build.html#mode_in_effect">mode_in_effect</a></th><td class="type">u16</td><td><p>What it is doing now. It can differ from the mode asked for, such as when the battery is at its reserve.</p><details><summary>What it can say</summary><ul><li data-v="1"><b>1</b> <code>full-charge</code></li><li data-v="2"><b>2</b> <code>full-discharge</code></li><li data-v="3"><b>3</b> <code>match-load</code></li><li data-v="4"><b>4</b> <code>match-solar</code></li><li data-v="5"><b>5</b> <code>hold</code></li></ul></details></td><td class="now"></td></tr>
+<tr id="control_state"><td>202</td><th scope="row"><a href="build.html#control_state">control_state</a></th><td class="type">u16</td><td><p>Whether it is following trading.</p><details><summary>What it can say</summary><ul><li data-v="0"><b>0</b> starting: no command since it started</li><li data-v="1"><b>1</b> following trading</li><li data-v="2"><b>2</b> offline: using the fallback</li></ul></details></td><td class="now"></td></tr>
+<tr id="effective_import_limit"><td>209</td><th scope="row"><a href="build.html#effective_import_limit">effective_import_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The import limit in force.</p></td><td class="now"></td></tr>
+<tr id="effective_discharge_limit"><td>211</td><th scope="row"><a href="build.html#effective_discharge_limit">effective_discharge_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>What may come out of the battery.</p></td><td class="now"></td></tr>
+<tr id="effective_charge_limit"><td>212</td><th scope="row"><a href="build.html#effective_charge_limit">effective_charge_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>What may go into the battery.</p></td><td class="now"></td></tr>
+<tr id="effective_export_limit"><td>215</td><th scope="row"><a href="build.html#effective_export_limit">effective_export_limit</a></th><td class="type">u16, 0.1 kW</td><td><p>The export limit in force.</p></td><td class="now"></td></tr>
+<tr id="limited_by" data-special="0:nothing"><td>208</td><th scope="row"><a href="build.html#limited_by">limited_by</a></th><td class="type">u16</td><td><p>What set those four limits.</p><details><summary>What it can say</summary><ul><li data-b="0"><b>0</b> import: trading's limit, or the fallback</li><li data-b="1"><b>1</b> import: Flux Edge site limit</li><li data-b="2"><b>2</b> import: the maximum import setting</li><li data-b="3"><b>3</b> import: the device's rating</li><li data-b="4"><b>4</b> discharge: trading's limit</li><li data-b="5"><b>5</b> discharge: the reserve</li><li data-b="6"><b>6</b> discharge: the battery's rating, or what it allows now</li><li data-b="7"><b>7</b> import: rising slowly to a higher limit</li><li data-b="8"><b>8</b> no grid, or a fault has stopped the grid converter</li><li data-b="9"><b>9</b> export: trading's limit, or the fallback</li><li data-b="10"><b>10</b> export: Flux Edge site limit</li><li data-b="11"><b>11</b> export: the device's rating</li><li data-b="12"><b>12</b> export: rising slowly to a higher limit</li><li data-b="13"><b>13</b> charge: trading's limit</li><li data-b="14"><b>14</b> charge: the battery's rating, or what it allows now</li></ul></details></td><td class="now"></td></tr>
+<tr id="site_signal_state"><td>203</td><th scope="row"><a href="build.html#site_signal_state">site_signal_state</a></th><td class="type">u16</td><td><p>The site message.</p><details><summary>What it can say</summary><ul><li data-v="0"><b>0</b> never heard: no grid power</li><li data-v="1"><b>1</b> healthy</li><li data-v="2"><b>2</b> lost: using the reduced limit</li><li data-v="3"><b>3</b> lost for too long: no grid power</li><li data-v="4"><b>4</b> recovering</li></ul></details></td><td class="now"></td></tr>
+<tr id="since_site_signal" data-special="65534:never, or over 18 hours"><td>204</td><th scope="row"><a href="build.html#since_site_signal">since_site_signal</a></th><td class="type">u16, s</td><td><p>Time since the last site message.</p></td><td class="now"></td></tr>
+<tr id="since_trading_command" data-special="65534:never, or over 18 hours"><td>205</td><th scope="row"><a href="build.html#since_trading_command">since_trading_command</a></th><td class="type">u16, s</td><td><p>Time since the last trading message.</p></td><td class="now"></td></tr>
+<tr id="faults"><td>206</td><th scope="row"><a href="build.html#faults">faults</a></th><td class="type">u32</td><td><p>What is wrong, if anything. <a href="build.html#fault-list">What each fault means</a>.</p><details><summary>What it can say</summary><ul><li data-b="0"><b>0</b> grid_reading_stale</li><li data-b="1"><b>1</b> battery_reading_stale</li><li data-b="2"><b>2</b> hardware_link_lost</li><li data-b="3"><b>3</b> grid_not_following</li><li data-b="4"><b>4</b> battery_unavailable</li><li data-b="5"><b>5</b> grid_trip_active</li><li data-b="6"><b>6</b> hardware_fault</li><li data-b="7"><b>7</b> storage_failed</li></ul></details></td><td class="now"></td></tr>
+<tr id="grid_power" data-special="32768:not available"><td>220</td><th scope="row"><a href="build.html#grid_power">grid_power</a></th><td class="type">i16, 0.1 kW</td><td><p><b>+</b> import, <b>-</b> export.</p></td><td class="now"></td></tr>
+<tr id="battery_power" data-special="32768:not available"><td>228</td><th scope="row"><a href="build.html#battery_power">battery_power</a></th><td class="type">i16, 0.1 kW</td><td><p><b>+</b> discharging, <b>-</b> charging.</p></td><td class="now"></td></tr>
+<tr id="stored_energy" data-special="65535:not available"><td>232</td><th scope="row"><a href="build.html#stored_energy">stored_energy</a></th><td class="type">u16, 0.1 kWh</td><td><p>Energy in the battery.</p></td><td class="now"></td></tr>
+</tbody></table>
+</section>
+
+<section id="quiet">
+<h2>If Flux Edge goes quiet</h2>
+<p>The node does all of this by itself. You choose the limits and times in its settings file; these are the normal times.</p>
+<table class="plain"><thead><tr><th>Quiet</th><th>For</th><th>What the node does</th><th>Settings</th></tr></thead><tbody>
+<tr><td>Site limits</td><td><b>4 s</b></td><td>drops to the reduced limits, import and export</td><td><code>site.reduced_import_limit_a</code>, <code>site.reduced_export_limit_a</code>, <code>site.signal_timeout_s</code></td></tr>
+<tr><td>Site limits</td><td><b>60 min</b></td><td>takes nothing from the grid. The battery can still supply vehicles</td><td><code>site.reduced_limit_hold_s</code></td></tr>
+<tr><td>Trading</td><td><b>15 min</b></td><td>changes to <code>match-solar</code>, at the reduced limits</td><td><code>control.command_timeout_s</code></td></tr>
+</tbody></table>
+</section>
+
+<section id="hardware">
+<h2>Your side: the hardware</h2>
+<p>This is the part you write: two functions, each called once a second. How they reach your hardware is up to you.</p>
+<table class="plain"><thead><tr><th><code>read</code>: you give the node</th><th><code>write</code>: the node gives you</th></tr></thead><tbody>
+<tr><td>grid power, current and voltage</td><td>grid import and export limits, and whether the grid converter may run</td></tr>
+<tr><td>battery power, stored energy, and what it allows now</td><td>battery charge and discharge limits, and whether it may run</td></tr>
+<tr><td>vehicle power, and what the vehicles want</td><td>the power available to vehicles, and which source supplies them first</td></tr>
+<tr><td>solar used, and solar available</td><td>whether to store solar</td></tr>
+<tr><td>how old each reading is, and any fault</td><td>how much grid power to put into the battery</td></tr>
+</tbody></table>
+<h3>What your hardware must do by itself</h3>
+<ul class="rules">
+<li><b>Stop the grid converter if the node goes quiet for 5 seconds</b>, calling neither <code>read</code> nor <code>write</code>. A <code>read</code> alone is enough to keep it running. Set another time with <code>device.watchdog_s</code>. This stops grid power if the node stops.</li>
+<li>Return an error from <code>write</code> if the limits did not take effect. After three in a row the node goes quiet on purpose, so that the hardware stops.</li>
+<li>Get down to a new lower import or export limit within 3 seconds.</li>
+<li>Cut battery charging at once when a vehicle draws more.</li>
+<li>Protect the battery, vehicles and people, whatever the node asks for.</li>
+</ul>
+<p>The steps, and every field, are in <code>docs/INTEGRATION.md</code>.</p>
+</section>
+
+<section id="check">
+<h2>Connect and check</h2>
+<ol class="easy">
+<li>In the settings file, set <code>modbus.listen_address</code> so that Flux Edge can reach the node. Until you do, only programs on the same machine can. The port is 1502 and the unit id is 1. Modbus has no login, so <b>let only Flux Edge reach the port</b>.</li>
+<li>Start it: <code>fluxnode --config fluxnode.toml</code></li>
+<li>Look at it: <code>vflux --at &lt;address:port&gt; status</code>, or <code>watch</code> to see it every second.</li>
+<li>Test it: <code>docs/TESTING.md</code> says how, and which three tests to do by hand first.</li>
+</ol>
+</section>
+</main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

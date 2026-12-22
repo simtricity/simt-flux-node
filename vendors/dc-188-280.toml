@@ -1,0 +1,21 @@
+# Grid import 120 kW, battery to vehicles 160 kW, so 280 kW to vehicles at most.
+# Estimates, not measured: minimum_energy_kwh, grid_response_s, that capacity_kwh
+# is all usable, and that solar charges on top of the 120 kW from the grid.
+
+description = "188 kWh battery, 280 kW of vehicle charging, 40 kW of solar. Cannot export. The node runs on the device"
+
+[device]
+capacity_kwh = 188
+minimum_energy_kwh = 10
+grid_import_kw = 120
+grid_export_kw = 0       # 0: cannot export
+battery_converter_kw = 160
+battery_charge_kw = 120
+battery_discharge_kw = 160
+vehicle_output_kw = 280
+vehicle_each_kw = 140    # when two vehicles are charging
+grid_response_s = 3
+solar_kw = 40            # 0 on a device without solar
+solar_counts_towards_charge_limit = false
+control_loop = "device"  # the node runs on the device's own controller
+watchdog_s = 5           # stops its grid converter if the node neither reads nor writes for this long
