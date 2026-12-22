@@ -28,7 +28,10 @@ There are two programs:
 
 ## Try it
 
-You need [Rust](https://rustup.rs) 1.85 or later, and git.
+**Without building anything:** when the [Releases page](https://github.com/simtricity/simt-flux-node/releases) has a download
+for your computer, unpack it and follow [these steps](docs/USING.md#from-a-download).
+
+**From source**, you need [Rust](https://rustup.rs) 1.85 or later, and git.
 
 ```sh
 git clone https://github.com/simtricity/simt-flux-node

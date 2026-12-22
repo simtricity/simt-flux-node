@@ -656,6 +656,7 @@ settings file, so a change to a hardware file can never change a device that is 
 - **FN-101** The settings checksum shall cover every sealed setting, so that a change can be seen
   remotely.
 - **FN-102** A device shall be treated as unable to export unless its settings give an export rating.
+- **FN-103** The node shall go on controlling the device if its log cannot be written.
 
 ## 11. Virtual hardware
 
@@ -697,7 +698,7 @@ hand. Tests marked C are run by `cargo test`; those marked H are done by hand on
 | T-16 | loss of grid, battery, readings and hardware link | FN-026, 080, 081, 091 |
 | T-17 (H) | the node's process stopped: the grid converter stops by itself | FN-091 |
 | T-18 | grid trip input, where fitted | FN-042 |
-| T-19 (C) | conflicting or missing settings are refused | FN-041, 100 to 102 |
+| T-19 (C) | conflicting or missing settings are refused; the node outlives its log | FN-041, 100 to 103 |
 | T-20 | counters agree with measured power, and survive a restart | FN-070 |
 | T-21 | every worked example of export; the reserve stops it | FN-008, 012, 013, 017 |
 | T-22 | export stays within the rating, Flux's limit and the site's; none to a dead grid; a converter that ignores its limit is stopped | FN-025 to 028 |

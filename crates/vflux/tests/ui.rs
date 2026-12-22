@@ -533,3 +533,38 @@ fn nothing_comes_from_the_internet() {
         assert!(!text.contains("http://") && !text.contains("https://"));
     }
 }
+
+#[test]
+fn ends_quietly_when_nobody_reads_its_output() {
+    for args in [["--help", ""], ["settings", "--hardware=example"], ["--version", ""]] {
+        let args: Vec<&str> =
+            args.iter().flat_map(|a| a.split('=')).filter(|a| !a.is_empty()).collect();
+        let mut c = Command::new(CLIENT)
+            .args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(c.stdout.take());
+        let out = c.wait_with_output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{args:?}");
+        assert!(out.status.success(), "{args:?}");
+    }
+}
+
+/// Every package in the lock file is either in the notices, or only used while building.
+#[test]
+fn licence_notices_are_up_to_date() {
+    let notices = include_str!("../../../LICENCES-RUST.txt").replace("\r\n", "\n");
+    let lock: toml::Table = include_str!("../../../Cargo.lock").parse().unwrap();
+    for p in lock["package"].as_array().unwrap() {
+        let (name, version) = (p["name"].as_str().unwrap(), p["version"].as_str().unwrap());
+        let ours = p.get("source").is_none();
+        let building =
+            ["proc-macro2", "quote", "serde_derive", "syn", "unicode-ident"].contains(&name);
+        if !ours && !building {
+            let entry = format!("\n{name} {version}\n");
+            assert!(notices.contains(&entry), "{name} {version}: run scripts/licences.py");
+        }
+    }
+}

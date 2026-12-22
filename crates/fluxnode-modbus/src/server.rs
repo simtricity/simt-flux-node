@@ -33,7 +33,10 @@ pub fn serve(listener: TcpListener, options: Options, registers: Arc<dyn Registe
         };
         if open.fetch_add(1, Ordering::SeqCst) >= options.max_connections {
             open.fetch_sub(1, Ordering::SeqCst);
-            eprintln!("modbus: refused {peer}, already at {} connections", options.max_connections);
+            crate::log!(
+                "modbus: refused {peer}, already at {} connections",
+                options.max_connections
+            );
             continue; // dropping the stream closes it
         }
         let (open, registers) = (open.clone(), registers.clone());

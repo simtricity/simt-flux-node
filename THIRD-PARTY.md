@@ -16,3 +16,5 @@ or pass on this repository. They forbid using GSAP in a tool that competes with 
 Keep the notice at the top of its file.
 
 The **fonts** are subsets with Latin characters only.
+
+The open-source Rust code built into both programs is listed in [LICENCES-RUST.txt](LICENCES-RUST.txt).

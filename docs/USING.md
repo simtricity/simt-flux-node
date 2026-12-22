@@ -3,6 +3,25 @@
 `vflux` is the kit for trying out and testing the node. It has a page for your browser, commands for a terminal, and the
 acceptance tests, which are in [TESTING.md](TESTING.md).
 
+## From a download
+
+Downloads are on the [Releases page](https://github.com/simtricity/simt-flux-node/releases), for Mac, Windows and Linux.
+Unpack one, open a terminal in its folder, and start the test page:
+
+```sh
+./vflux ui                      # Mac and Linux
+.\vflux ui                      # Windows
+```
+
+Then open <http://127.0.0.1:8150>. Where this guide says `target/release/vflux`, use `./vflux`.
+
+**The programs are not signed**, so your computer may refuse to run them the first time:
+
+- Mac: run `xattr -dr com.apple.quarantine .` in the folder.
+- Windows: choose *More info*, then *Run anyway*.
+
+Do this only if the download came from the page above. `SHA256SUMS` there lists what each file should be.
+
 ## The test page
 
 ```sh

@@ -1,5 +1,15 @@
 //! The Flux Node register map (SPEC section 7) and a small Modbus TCP server and client.
 
+/// Writes a line to the log, which is standard error. `eprintln!` would stop the whole program if whatever
+/// reads the log had gone away, and a control loop must outlive its log.
+#[macro_export]
+macro_rules! log {
+    ($($part:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($part)*);
+    }};
+}
+
 pub mod client;
 pub mod map;
 pub mod server;

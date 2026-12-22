@@ -35,6 +35,11 @@ impl Daemon {
 
     fn start(&mut self) -> Client {
         self.child = Some(self.command().spawn().unwrap());
+        self.connect()
+    }
+
+    /// Waits for it to answer.
+    fn connect(&self) -> Client {
         for _ in 0..100 {
             if let Ok(c) = Client::connect(&format!("127.0.0.1:{}", self.port), 1) {
                 return c;
@@ -176,4 +181,19 @@ struct Mode;
 impl Mode {
     const MATCH_LOAD: u16 = 3;
     const MATCH_SOLAR: u16 = 4;
+}
+
+/// As when the program that keeps the log is restarted.
+#[test]
+fn it_outlives_the_reader_of_its_log() {
+    let mut d = Daemon::new("log");
+    let mut child = d.command().stderr(Stdio::piped()).spawn().unwrap();
+    drop(child.stderr.take());
+    d.child = Some(child);
+    let mut c = d.connect();
+    for _ in 0..2 {
+        c.write(CLEAR.0, &[1]).unwrap(); // the node logs this
+        c.read(MAP_ID_REG, 1).unwrap();
+    }
+    assert!(d.child.as_mut().unwrap().try_wait().unwrap().is_none(), "it stopped");
 }

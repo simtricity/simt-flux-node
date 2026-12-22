@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/fluxnode-core", "crates/fluxnode-modbus", "crates/fluxnode", "crates/vflux"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
@@ -21,3 +21,4 @@ fluxnode-modbus = { path = "crates/fluxnode-modbus" }
 # (FN-091), which is safer than running on with part of the program missing.
 [profile.release]
 panic = "abort"
+strip = true
