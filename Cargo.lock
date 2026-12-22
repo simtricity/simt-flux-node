@@ -10,7 +10,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "fluxnode"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "fluxnode-core",
  "fluxnode-modbus",
@@ -20,11 +20,11 @@ dependencies = [
 
 [[package]]
 name = "fluxnode-core"
-version = "0.4.1"
+version = "0.5.0"
 
 [[package]]
 name = "fluxnode-modbus"
-version = "0.4.1"
+version = "0.5.0"
 
 [[package]]
 name = "hashbrown"
@@ -184,7 +184,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "vflux"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "fluxnode-core",
  "fluxnode-modbus",
