@@ -2,3 +2,4 @@
 * text=auto eol=lf
 *.png binary
 *.woff2 binary
+crates/vflux/ui/third-party/* -text
