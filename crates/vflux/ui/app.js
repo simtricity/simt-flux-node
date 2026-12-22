@@ -1,15 +1,68 @@
 // The vflux test page. It shows what the node reports and sends what the tester asks for; it decides
-// nothing itself. GSAP moves things; every number shown comes from the node.
+// nothing itself. GSAP moves things; every number shown comes from the node, and every word from ui/lang.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
 const text = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+
+// ── Words ──────────────────────────────────────────────────────────────────────────────────────
+
+// Every word on this page is in lang/en.json, or the file of another language beside it, by name. A
+// {part} in curly brackets is filled in here. In the page itself, data-t names the words of an element.
+const LANGUAGES = ["en", "zh-CN"];
+const ours = (tag) => LANGUAGES.includes(tag) ? tag : /^zh(-CN|-SG|-Hans.*)?$/i.test(tag) ? "zh-CN" : /^en\b/.test(tag) ? "en" : null;
+const language = ours(localStorage.getItem("language") ?? "") ?? navigator.languages.map(ours).find(Boolean) ?? "en";
+const read = async (name) => (await fetch(`lang/${name}.json`)).json();
+const english = await read("en"), words = language === "en" ? english : await read(language);
+
+const t = (name, parts = {}) => (words[name] ?? english[name] ?? name).replace(/\{(\w+)\}/g, (all, part) => parts[part] ?? all);
+
+// fluxnode and hardware files speak English only. What they are known to say is under "other." in the files.
+const OTHERS = Object.entries(english).filter(([name]) => name.startsWith("other.")).map(([name, text]) => {
+  const parts = [];
+  const pattern = text.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, (_, part) => { parts.push(part); return "(.+?)"; });
+  return { name, parts, pattern: new RegExp(`^${pattern}$`) };
+});
+function translated(text) {
+  for (const o of OTHERS) {
+    const found = text.match(o.pattern);
+    if (found) return t(o.name, Object.fromEntries(o.parts.map((part, i) => [part, found[i + 1]])));
+  }
+  return text; // fallback: words from elsewhere that are in neither file are shown as they came
+}
+/** What vflux says: the name of some words and their parts, or plain text from somewhere else. */
+const told = (m) => m == null ? null : !m.name ? translated(m.text) : t(m.name, Object.fromEntries(Object.entries(m.parts).map(([part, v]) => [part, told(v)])));
+
+/** Puts words in an element, before anything else that is in it. *Words like these* are strong. */
+function fill(el, s) {
+  if (el.firstElementChild) {
+    const first = el.firstChild.nodeType === Node.TEXT_NODE ? el.firstChild : el.insertBefore(new Text(), el.firstChild);
+    first.data = `${s} `;
+    return;
+  }
+  el.replaceChildren(...s.split("*").map((part, i) => {
+    if (!(i % 2)) return part;
+    const strong = document.createElement("strong");
+    strong.textContent = part;
+    return strong;
+  }));
+}
+for (const root of [document, $("bay").content]) {
+  for (const el of root.querySelectorAll("[data-t]")) fill(el, t(el.dataset.t));
+  for (const a of ["aria-label", "placeholder"]) for (const el of root.querySelectorAll(`[data-t-${a}]`)) el.setAttribute(a, t(el.getAttribute(`data-t-${a}`)));
+}
+document.documentElement.lang = language;
+const another = LANGUAGES[(LANGUAGES.indexOf(language) + 1) % LANGUAGES.length];
+$("language").lang = another;
+text($("language"), t("language.other"));
+$("language").onclick = () => { localStorage.setItem("language", another); location.reload(); };
+
 const MODES = ["full-charge", "full-discharge", "match-load", "match-solar", "hold"];
-const kw = (v, places = 0) => v == null ? "no reading" : `${Math.abs(v).toFixed(places)} kW`;
+const kw = (v, places = 0) => v == null ? t("no-reading") : `${Math.abs(v).toFixed(places)} kW`;
 /** kW with a decimal only where it says something. */
-const about = (v) => v == null ? "no reading" : `${Number(Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0))} kW`;
+const about = (v) => v == null ? t("no-reading") : `${Number(Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0))} kW`;
 const near = (v) => v != null && Math.abs(v) < .05;
-const seconds = (s) => s == null ? "" : s >= 120 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`;
+const seconds = (s) => s == null ? "" : s >= 120 ? t("time.min", { n: Math.round(s / 60) }) : t("time.s", { n: Math.round(s) });
 let state = null; // the last state from the server
 
 // ── Talking to the server ──────────────────────────────────────────────────────────────────────
@@ -26,12 +79,12 @@ async function ask(action, quietly = false) {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action),
     });
     const answer = await r.json();
-    if (!r.ok) throw new Error(answer.error);
+    if (!r.ok) throw new Error(told(answer.error));
     if (!quietly) showError(null);
     show(answer);
     return null;
   } catch (e) {
-    const why = e instanceof TypeError ? "vflux is not running" : e.message;
+    const why = e instanceof TypeError ? t("error.gone") : e.message;
     if (!quietly) showError(why);
     return why;
   }
@@ -42,7 +95,7 @@ async function poll() {
     const r = await fetch("api/state");
     show(await r.json());
   } catch {
-    banner("vflux is not running. Start it again, and this page will carry on.");
+    banner(t("banner.gone"));
     connected(false);
   }
   setTimeout(poll, 500);
@@ -50,12 +103,12 @@ async function poll() {
 
 /** Reads a number the tester typed. Empty gives `empty`. */
 function typed(input, empty) {
-  const t = input.value.trim();
-  if (t === "") return empty;
-  const v = Number(t);
+  const s = input.value.trim();
+  if (s === "") return empty;
+  const v = Number(s);
   if (!Number.isFinite(v) || v < 0) {
     input.focus();
-    throw new Error(`"${t}" is not a number of zero or more`);
+    throw new Error(t("error.not-number", { text: s }));
   }
   return v;
 }
@@ -75,7 +128,7 @@ const rays = gsap.to("#rays", { rotation: 360, svgOrigin: "0 0", duration: 24, e
 
 function setMoving() {
   $("motion").setAttribute("aria-pressed", String(moving));
-  text($("motion"), moving ? "Movement on" : "Movement off");
+  text($("motion"), t(moving ? "movement.on" : "movement.off"));
   for (const x of [breathe, rays]) moving && up ? x.play() : x.pause(moving ? undefined : 0);
   for (const w of Object.values(wires)) if (w.power) flow(w.name, w.kw);
 }
@@ -105,8 +158,9 @@ function count(el, value, format) {
 const SVG = "http://www.w3.org/2000/svg";
 const SPACING = 26;
 const wires = {};
-for (const [name, power, label] of [["boundary", 1, "boundary"], ["feed", 1, null], ["others", 1, "uncontrolled"], ["grid", 1, "this device"], ["dc", 1, "to DC"], ["battery", 1, "battery"], ["cars", 1, "cars"], ["sun", 1, "solar"],
-  ["trade", 0, "mode and limits"], ["site-limits", 0, "limits, every second"], ["setpoint", 0, "power setpoint, every second"], ["drive", 0, null]]) {
+for (const [name, power] of [["boundary", 1], ["feed", 1], ["others", 1], ["grid", 1], ["dc", 1], ["battery", 1], ["cars", 1], ["sun", 1],
+  ["trade", 0], ["site-limits", 0], ["setpoint", 0], ["drive", 0]]) {
+  const label = name === "feed" || name === "drive" ? null : t(`wire.${name}`);
   const path = document.createElementNS(SVG, "path"), dots = document.createElementNS(SVG, "g");
   path.setAttribute("class", power ? "power" : "signal");
   $("wires").append(path, dots);
@@ -210,7 +264,7 @@ function wire(name, state) {
   w.path.classList.toggle("off", state === "stopped");
   w.path.classList.toggle("broken", state === "broken");
   w.pill?.classList.toggle("broken", state === "broken");
-  if (w.says && !w.power) text(w.says, state === "broken" ? "nothing gets through" : state === "stopped" ? "stopped" : w.label);
+  if (w.says && !w.power) text(w.says, state ? t(`wire.${state}`) : w.label);
 }
 
 // ── Building the parts that repeat ─────────────────────────────────────────────────────────────
@@ -218,7 +272,7 @@ function wire(name, state) {
 const modeButtons = MODES.map((m) => {
   const b = document.createElement("button");
   b.type = "button";
-  b.textContent = m;
+  b.textContent = t(`mode.${m}`);
   b.className = "drive";
   b.onclick = () => attempt(() => send(m));
   $("mode-list").append(b);
@@ -235,10 +289,11 @@ const bays = ["a", "b"].map((connector, i) => {
   const el = $("bay").content.cloneNode(true).firstElementChild;
   const find = (s) => el.querySelector(s);
   const bay = { el, car: find(".car"), says: find(".says"), gets: find(".gets"), kw: find(".kw"), kwh: find(".kwh"), go: find(".go"), leave: find(".leave"), here: null };
-  text(find(".which"), `Car ${connector.toUpperCase()}`);
+  const x = connector.toUpperCase();
+  text(find(".which"), t("cars.car", { x }));
   bay.kw.value = [150, 60][i];
-  bay.kw.setAttribute("aria-label", `Car ${connector.toUpperCase()} wants, kW`);
-  bay.kwh.setAttribute("aria-label", `Car ${connector.toUpperCase()} up to, kWh`);
+  bay.kw.setAttribute("aria-label", t("cars.wants-label", { x }));
+  bay.kwh.setAttribute("aria-label", t("cars.up-to-label", { x }));
   for (const b of [bay.go, bay.leave, bay.kw, bay.kwh]) b.classList.add("drive");
   find("form").onsubmit = (e) => {
     e.preventDefault();
@@ -315,10 +370,10 @@ function slider(id, out, unit, change) {
   s.show = (v, max) => {
     if (el.max !== String(max)) el.max = max;
     if (!s.held && v != null) el.value = v;
-    text($(out), `${Math.round(s.held ? el.value : v ?? 0)} of ${max} ${unit}`);
+    text($(out), t("of", { now: Math.round(s.held ? el.value : v ?? 0), most: max, unit }));
   };
   el.classList.add("drive");
-  el.oninput = () => { s.held = true; text($(out), `${el.value} of ${el.max} ${unit}`); };
+  el.oninput = () => { s.held = true; text($(out), t("of", { now: el.value, most: el.max, unit })); };
   el.onchange = async () => { await change(Number(el.value)); s.held = false; };
   return s;
 }
@@ -360,16 +415,16 @@ function showHardware(h) {
     return o;
   };
   // With its ratings changed, the device is no longer the one in the file. That one can be picked again.
-  const own = !h ? "set by the running node" : !h.name ? "from your settings file" : h.changed ? `${h.name}, changed` : null;
-  pick.replaceChildren(...(own ? [option("", own)] : []), ...(h?.list ?? []).map((x) => option(x.name, x.error ? `${x.name} (has a mistake)` : x.name, x.error)));
+  const own = !h ? t("hardware.own.node") : !h.name ? t("hardware.own.file") : h.changed ? t("hardware.own.changed", { name: h.name }) : null;
+  pick.replaceChildren(...(own ? [option("", own)] : []), ...(h?.list ?? []).map((x) => option(x.name, x.error ? t("hardware.mistake", { name: x.name }) : x.name, x.error)));
   pick.value = picked ?? (own ? "" : h.name);
-  const about = h?.list.find((x) => x.name === (picked ?? h.name))?.description ?? "";
-  text($("hardware-note"), picked ? `${about}. Not in use until you apply it.` : about);
-  $("hardware-note").title = h?.folder ? `Hardware files are in ${h.folder}` : "";
+  const about = translated(h?.list.find((x) => x.name === (picked ?? h.name))?.description ?? "");
+  text($("hardware-note"), picked ? t("hardware.not-yet", { about }) : about);
+  $("hardware-note").title = h?.folder ? t("hardware.folder", { folder: h.folder }) : "";
   const bad = (h?.list ?? []).filter((x) => x.error);
   errors.replaceChildren(...bad.map((x) => {
     const li = document.createElement("li");
-    li.textContent = `${x.name}.toml: ${x.error}`;
+    li.textContent = `${x.name}.toml: ${told(x.error)}`;
     return li;
   }));
   errors.hidden = !bad.length;
@@ -388,19 +443,19 @@ $("hardware").onchange = (e) => {
 const WATCHDOG_S = 5;
 // Each group is folded into one line that says what it holds. `v` gives a setting as it is typed now.
 const GROUPS = {
-  "grid/hardware": (v) => `${v("grid_import_kw")} kW import, ${Number(v("grid_export_kw")) ? `${v("grid_export_kw")} kW export` : "no export"}`,
-  "grid/site": (v) => `import up to ${v("max_import_a")} A`,
-  "site-limits/site": (v) => `lost after ${v("signal_timeout_s")} s, then ${v("reduced_import_limit_a")} A import${Number(v("grid_export_kw")) ? `, ${v("reduced_export_limit_a")} A export` : ""}`,
-  "trading/site": (v) => `fallback after ${seconds(Number(v("command_timeout_s")))}`,
-  "watchdog/hardware": (v) => [Number(v("watchdog_s") || WATCHDOG_S) && `${v("watchdog_s") || WATCHDOG_S} s`, v("trip_device_s") && `trip device ${v("trip_device_s")} s`].filter(Boolean).join(", ") || "none",
-  "battery/hardware": (v) => `${v("capacity_kwh")} kWh, ${v("battery_charge_kw")} in, ${v("battery_discharge_kw")} kW out`,
-  "battery/site": (v) => `reserve ${v("reserve_kwh")} kWh`,
-  "cars/hardware": (v) => Number(v("vehicle_output_kw")) ? `${v("vehicle_output_kw")} kW${v("vehicle_each_kw") ? `, ${v("vehicle_each_kw")} kW each for two` : ""}` : "no chargers",
-  "solar/hardware": (v) => Number(v("solar_kw")) ? `${v("solar_kw")} kW` : "none",
+  "grid/hardware": (v) => t(Number(v("grid_export_kw")) ? "sum.grid" : "sum.grid-no-export", { import: v("grid_import_kw"), export: v("grid_export_kw") }),
+  "grid/site": (v) => t("sum.max-import", { a: v("max_import_a") }),
+  "site-limits/site": (v) => t(Number(v("grid_export_kw")) ? "sum.lost-export" : "sum.lost", { s: v("signal_timeout_s"), a: v("reduced_import_limit_a"), b: v("reduced_export_limit_a") }),
+  "trading/site": (v) => t("sum.fallback", { time: seconds(Number(v("command_timeout_s"))) }),
+  "watchdog/hardware": (v) => [Number(v("watchdog_s") || WATCHDOG_S) && t("sum.watchdog", { s: v("watchdog_s") || WATCHDOG_S }), v("trip_device_s") && t("sum.trip", { s: v("trip_device_s") })].filter(Boolean).join(t("sum.join")) || t("none"),
+  "battery/hardware": (v) => t("sum.battery", { kwh: v("capacity_kwh"), in: v("battery_charge_kw"), out: v("battery_discharge_kw") }),
+  "battery/site": (v) => t("sum.reserve", { kwh: v("reserve_kwh") }),
+  "cars/hardware": (v) => t(!Number(v("vehicle_output_kw")) ? "sum.no-cars" : v("vehicle_each_kw") ? "sum.cars-each" : "sum.cars", { kw: v("vehicle_output_kw"), each: v("vehicle_each_kw") }),
+  "solar/hardware": (v) => Number(v("solar_kw")) ? `${v("solar_kw")} kW` : t("none"),
 };
 let settingInputs = null;
 const summaries = new Map();
-const original = (s) => s.value == null ? s.choices[0]?.[0] ?? "" : String(s.value);
+const original = (s) => s.value == null ? s.choices[0] ?? "" : String(s.value);
 const typedNow = (key) => [...settingInputs].find(([n]) => n.split(".")[1] === key)[1].input.value.trim();
 
 function buildSettings(list) {
@@ -410,22 +465,22 @@ function buildSettings(list) {
     let fields = home.querySelector(".fields") ?? home;
     if (sum && !home.firstChild) {
       const hardware = s.group.endsWith("/hardware");
-      const d = document.createElement("details"), t = document.createElement("summary"), b = document.createElement("b");
+      const d = document.createElement("details"), line = document.createElement("summary"), b = document.createElement("b");
       fields = document.createElement("div");
       fields.className = "fields";
-      t.append(s.group.startsWith("watchdog") ? "Watchdog: " : hardware ? "Hardware: " : "This site: ", b);
-      d.append(t, fields);
+      line.append(`${t(s.group.startsWith("watchdog") ? "group.watchdog" : hardware ? "group.hardware" : "group.site")} `, b);
+      d.append(line, fields);
       home.append(d);
       home.classList.toggle("hw", hardware);
-      summaries.set(s.group, { t, b, sum });
+      summaries.set(s.group, { line, b, sum });
     }
     const label = document.createElement("label"), input = document.createElement(s.choices.length ? "select" : "input");
     label.className = "row";
     input.name = s.name;
     input.setAttribute("form", "settings-form");
-    label.append(s.label);
+    label.append(t(`setting.${s.name}`));
     if (s.choices.length) {
-      for (const [value, words] of s.choices) input.add(new Option(words, value));
+      for (const value of s.choices) input.add(new Option(t(`choice.${s.name.split(".")[1]}.${value}`), value));
       label.append(input);
     } else {
       input.inputMode = "decimal";
@@ -451,10 +506,10 @@ function markAll() {
     f.input.classList.toggle("changed", changed);
     if (changed) { n++; touched.add(f.group); }
   }
-  for (const [group, { t, b, sum }] of summaries) { text(b, sum(typedNow)); t.classList.toggle("touched", touched.has(group)); }
+  for (const [group, { line, b, sum }] of summaries) { text(b, sum(typedNow)); line.classList.toggle("touched", touched.has(group)); }
   const can = !!state?.own && !state.view_only, dirty = can && (n > 0 || !!picked);
   $("pending").hidden = !dirty;
-  text($("pending-text"), `${picked ? `Change to ${picked}. ` : ""}${n} setting${n === 1 ? "" : "s"} changed, not in use yet.`);
+  text($("pending-text"), `${picked ? `${t("pending.device", { name: picked })} ` : ""}${t(n === 1 ? "pending.one" : "pending.many", { n })}`);
   for (const b of document.querySelectorAll(".apply")) b.disabled = !dirty || applying;
   // With a remote control loop the watchdog has a box of its own.
   const watchdog = document.querySelector('[data-group="watchdog/hardware"]');
@@ -473,17 +528,15 @@ function showSettings(s) {
     const f = settingInputs.get(x.name);
     f.now = s.own ? original(x) : x.in_use == null ? "" : String(x.in_use);
     const [section, key] = x.name.split(".");
-    const was = picked && section === "device" ? String(chosen().device[key] ?? x.choices[0]?.[0] ?? "") : f.now;
+    const was = picked && section === "device" ? String(chosen().device[key] ?? x.choices[0] ?? "") : f.now;
     // Keep what the tester has typed, unless the setting itself has changed.
     if (f.was !== was) { f.was = was; f.input.value = was; }
-    if (!x.choices.length) f.input.placeholder = x.name === "device.watchdog_s" ? WATCHDOG_S : x.in_use == null || picked ? "none" : String(x.in_use);
+    if (!x.choices.length) f.input.placeholder = x.name === "device.watchdog_s" ? WATCHDOG_S : x.in_use == null || picked ? t("none") : String(x.in_use);
     f.input.disabled = !s.own || s.view_only;
   }
   markAll();
   $("saves").hidden = !s.own;
-  text($("settings-note"), s.own
-    ? "Picking a device fills in every hardware setting below. Settings take effect when applied: the node restarts, and the cars, sun and battery level are put back. No file of yours is changed."
-    : "This node was already running, so its settings can only be read here.");
+  text($("settings-note"), t(s.own ? "settings.own" : "settings.joined"));
 }
 $("undo").onclick = () => {
   picked = null;
@@ -524,32 +577,30 @@ function outcome(s) {
   const cars = id.vehicle_kw > 0;
   if (sim?.loop_remote && (hung || silent)) {
     const { watchdog, trip } = guards(s), steps = [];
-    if (trip) steps.push([trip, "the trip device acts", sim.stopped === 2]);
-    if (watchdog) steps.push([watchdog, trip ? "the watchdog would have stopped it" : "the watchdog stops the device", sim.since_contact >= watchdog]);
+    if (trip) steps.push([trip, t("outcome.trip"), sim.stopped === 2]);
+    if (watchdog) steps.push([watchdog, t(trip ? "outcome.watchdog-later" : "outcome.watchdog"), sim.since_contact >= watchdog]);
     return {
-      title: hung ? "Flux Node hung." : "Link between site and device cut.",
-      lead: hung ? "The node must also stop reading. If any part of it went on polling, the watchdog would never notice." : "Nothing reaches the device, though the node is still running.",
-      steps, end: `The battery then does nothing until contact returns${cars ? ", and cars stop charging" : ""}.`,
+      title: t(hung ? "outcome.hung" : "outcome.cut"), lead: t(hung ? "outcome.lead-hung-remote" : "outcome.lead-cut-remote"),
+      steps, end: t(cars ? "outcome.end-stop-cars" : "outcome.end-stop"),
     };
   }
   if (hung || silent) {
     return {
-      title: hung ? "Flux Node hung." : "Hardware silent.",
-      lead: hung ? "The hardware hears nothing from the node." : "The node and the hardware cannot hear each other.",
-      steps: [[guards(s).watchdog, "the hardware stops its grid converter by itself", sim.stopped === 1]],
-      end: cars ? "Cars may go on charging from the battery." : "",
+      title: t(hung ? "outcome.hung" : "outcome.silent"), lead: t(hung ? "outcome.lead-hung" : "outcome.lead-silent"),
+      steps: [[guards(s).watchdog, t("outcome.converter"), sim.stopped === 1]],
+      end: cars ? t("outcome.end-may") : "",
     };
   }
   if (!s.cut) return null;
   const lost = id.signal_timeout_s;
   return {
-    title: "Link between site and device cut.", lead: "The node carries on without it.",
+    title: t("outcome.cut"), lead: t("outcome.lead-cut"),
     steps: [
-      [lost, `it holds the reduced limit, ${id.reduced_import_a} A import${id.export_kw ? ` and ${id.reduced_export_a} A export` : ""}`, l.site === "lost" || l.site === "no-grid"],
-      [lost + id.hold_s, `it takes no grid power${id.export_kw ? ", and exports none" : ""}`, l.site === "no-grid"],
-      [id.command_timeout_s, "it changes to its fallback, match-solar", l.control === "offline"],
+      [lost, t(id.export_kw ? "outcome.reduced-export" : "outcome.reduced", { a: id.reduced_import_a, b: id.reduced_export_a }), l.site === "lost" || l.site === "no-grid"],
+      [lost + id.hold_s, t(id.export_kw ? "outcome.no-grid-export" : "outcome.no-grid"), l.site === "no-grid"],
+      [id.command_timeout_s, t("outcome.fallback"), l.control === "offline"],
     ].sort((a, b) => a[0] - b[0]),
-    end: cars ? "Cars go on charging, from the battery alone once there is no grid power." : "",
+    end: cars ? t("outcome.end-cars") : "",
   };
 }
 function showOutcome(s) {
@@ -564,7 +615,7 @@ function showOutcome(s) {
   while ($("outcome-steps").childElementCount > o.steps.length) $("outcome-steps").lastChild.remove();
   o.steps.forEach(([after, what, done], i) => {
     const li = $("outcome-steps").children[i] ?? $("outcome-steps").appendChild(document.createElement("li"));
-    text(li, `After ${seconds(after)}, ${what}.`);
+    text(li, t("outcome.after", { time: seconds(after), what }));
     li.classList.toggle("done", !!done);
   });
 }
@@ -576,21 +627,20 @@ function guards(s) {
 }
 function showWatchdog(s) {
   const { watchdog, trip } = guards(s), first = watchdog ?? trip, gone = s.sim?.since_contact;
-  text($("watch-title"), watchdog || !trip ? "Watchdog" : "Trip device");
+  text($("watch-title"), t(watchdog || !trip ? "watch.title" : "watch.trip"));
   const left = first == null || gone == null ? null : Math.max(0, first - gone);
-  text($("watch-left"), s.sim?.stopped === 2 ? "Device stopped" : left == null ? "Times not known here" : `${Math.ceil(left)} s left`);
+  text($("watch-left"), s.sim?.stopped === 2 ? t("watch.stopped") : left == null ? t("watch.unknown") : t("watch.left", { n: Math.ceil(left) }));
   gsap.to("#watch-bar", { scaleX: left == null ? 0 : left / first, duration: secs(.4), ease: "none", overwrite: true });
   const by = s.settings.find((x) => x.name === "device.watchdog_reset_by")?.value ?? "any";
-  text($("watch-note"), !watchdog ? "Every setpoint starts it again. If it runs out, the device stops."
-    : `${by === "any" ? "Any Modbus read" : "Only a new value"} starts it again. If it runs out, the device goes to standby: no charge, no discharge.`);
-  text($("trip-note"), watchdog && trip && trip < watchdog ? `${watchdog} s is too slow for the site limits, so this device has a separate trip device as well.` : "");
+  text($("watch-note"), t(!watchdog ? "watch.setpoint" : by === "any" ? "watch.any" : "watch.change"));
+  text($("trip-note"), watchdog && trip && trip < watchdog ? t("watch.too-slow", { s: watchdog }) : "");
 }
 
 // ── Showing the state ──────────────────────────────────────────────────────────────────────────
 
-function banner(t) { text($("banner"), t ?? ""); $("banner").hidden = !t; }
-const list = (a) => a.length ? a.join(", ") : "nothing";
-const direction = (v, more, less) => v == null ? "no reading" : near(v) ? "0 kW" : `${about(v)} ${v > 0 ? more : less}`;
+function banner(s) { text($("banner"), s ?? ""); $("banner").hidden = !s; }
+const list = (a) => a.length ? a.map((by) => t(`by.${by}`)).join(t("sum.join")) : t("nothing");
+const direction = (v, more, less) => v == null ? t("no-reading") : near(v) ? "0 kW" : t(`flow.${v > 0 ? more : less}`, { kw: about(v) });
 
 /** Shows only what this device has, with the control loop where it runs. */
 let layout = "";
@@ -618,7 +668,9 @@ function show(s) {
   const before = state;
   state = s;
   connected(s.connected && !s.restarting);
-  text($("about"), s.identity ? `Flux Node ${s.identity.software ?? "(version not reported)"} at ${s.at} · ${s.simulator ? "virtual" : "real"} hardware · settings ${s.identity.checksum ?? "not reported"}` : "");
+  text($("about"), s.identity ? t("about", {
+    version: s.identity.software ?? t("about.no-version"), at: s.at, kind: t(s.simulator ? "about.virtual" : "about.real"), checksum: s.identity.checksum ?? t("about.no-checksum"),
+  }) : "");
   for (const el of document.querySelectorAll(".drive")) el.disabled = s.view_only || !s.connected;
   if (s.connected) fit(s);
   showHardware(s.hardware);
@@ -626,9 +678,9 @@ function show(s) {
   $("log-box").hidden = !s.log;
   if (s.log) text($("log"), s.log.join("\n"));
 
-  if (s.restarting) return banner("Restarting the node with the new settings…");
-  if (!s.connected) return banner(`The node is not answering: ${s.problem}`);
-  banner(s.problem ?? (s.view_only ? "View only: this page sends nothing to the node." : null));
+  if (s.restarting) return banner(t("banner.restarting"));
+  if (!s.connected) return banner(t("banner.no-answer", { why: told(s.problem) }));
+  banner(told(s.problem) ?? (s.view_only ? t("banner.view-only") : null));
 
   const { live: l, identity: id, command: c, sim } = s;
   const offline = l.control === "offline", cut = linkCut(s), hung = !!sim?.failures.includes("node-hung");
@@ -651,24 +703,24 @@ function show(s) {
   const crossing = down ? 0 : seen.grid == null ? null : others + seen.grid;
   const out = (crossing ?? 0) < -.05, limit = out ? s.site.export_kw : s.site.import_kw;
   const past = Math.abs(crossing ?? 0) - limit, over = crossing != null && past > .05;
-  text($("boundary"), down ? "Grid down" : direction(crossing, "import", "export"));
+  text($("boundary"), down ? t("grid-down") : direction(crossing, "import", "export"));
   $("boundary").classList.toggle("over", over);
-  text($("boundary-note"), down || crossing == null ? "" : over ? `${about(past)} over the ${out ? "export" : "import"} limit` : `${about(past)} below the ${out ? "export" : "import"} limit`);
+  text($("boundary-note"), down || crossing == null ? "" : t(`supply.${over ? "over" : "below"}-${out ? "export" : "import"}`, { kw: about(past) }));
   $("boundary-note").classList.toggle("over", over);
   $("boundary-bar").classList.toggle("past", over);
   gsap.to("#boundary-bar", { scaleX: over ? 1 : limit ? Math.min(1, Math.abs(crossing ?? 0) / limit) : 0, duration: secs(.4), overwrite: true });
-  text($("supply-warning"), s.site.warning ?? "");
+  text($("supply-warning"), told(s.site.warning) ?? "");
   $("supply-warning").hidden = !s.site.warning;
 
   // Flux Edge: trading
-  const sending = (id, on, other) => { text($(id), on ? "Sending" : other ? "Sent by another client" : s.cut ? "Cut off" : "Stopped"); $(id).classList.toggle("on", on || !!other); };
+  const sending = (id, on, other) => { text($(id), t(on ? "sending" : other ? "sending.other" : s.cut ? "sending.cut" : "sending.stopped")); $(id).classList.toggle("on", on || !!other); };
   sending("trade-on", s.flux.on, s.flux.taken_over);
   $("stop-trade").setAttribute("aria-pressed", String(!s.flux.on && !s.cut));
   $("stop-trade").disabled ||= s.cut;
   const left = l.since_command == null || id.command_timeout_s == null ? null : Math.max(0, Math.round(id.command_timeout_s - l.since_command));
-  text($("trade-note"), s.flux.on ? `Repeated every ${Math.round(s.flux.every_s)} s.`
-    : s.flux.taken_over ? "Another client sent a command, so this page has stopped sending."
-    : hung ? "" : offline || l.since_command == null ? "The node is using its fallback." : left == null ? "Its fallback follows." : `The node uses its fallback in ${left} s.`);
+  text($("trade-note"), s.flux.on ? t("trade.every", { n: Math.round(s.flux.every_s) })
+    : s.flux.taken_over ? t("trade.taken-over")
+    : hung ? "" : offline || l.since_command == null ? t("trade.in-fallback") : left == null ? t("trade.fallback-follows") : t("trade.fallback-in", { n: left }));
   for (const [m, b] of modeButtons) b.setAttribute("aria-pressed", String(m === c.mode));
   if (!limitsEdited && !limitInputs.some(([, el]) => el === document.activeElement)) {
     for (const [n, el] of limitInputs) el.value = c.mode === "none" || c[n] == null ? "" : String(c[n]);
@@ -681,20 +733,20 @@ function show(s) {
   $("stop-site-limits").disabled ||= s.cut;
   const rest = s.site.uncontrolled_kw;
   text($("may-import"), about(s.site.may_import_kw));
-  text($("may-import-amps"), `${Math.floor(s.site.import_amps)} A per phase${s.site.on ? ", sent every second" : ""}`);
-  text($("may-import-why"), `${s.site.import_kw} kW less 2 %, ${rest >= 0 ? "less" : "plus"} the ${about(rest)} that uncontrolled flows ${rest >= 0 ? "take" : "give"}`);
+  text($("may-import-amps"), t(s.site.on ? "limits.amps-sent" : "limits.amps", { a: Math.floor(s.site.import_amps) }));
+  text($("may-import-why"), t(rest >= 0 ? "limits.less-take" : "limits.plus-give", { kw: s.site.import_kw, rest: about(rest) }));
   text($("may-export"), about(s.site.may_export_kw));
-  text($("may-export-amps"), `${Math.floor(s.site.export_amps)} A per phase${s.site.on ? ", sent every second" : ""}`);
-  text($("may-export-why"), `${s.site.export_kw} kW less 2 %, ${rest >= 0 ? "plus" : "less"} the ${about(rest)} that uncontrolled flows ${rest >= 0 ? "take" : "give"}`);
-  text($("site-limits-note"), s.site.other ? "Another client is sending these limits, so the sum above is not in use." : "");
+  text($("may-export-amps"), t(s.site.on ? "limits.amps-sent" : "limits.amps", { a: Math.floor(s.site.export_amps) }));
+  text($("may-export-why"), t(rest >= 0 ? "limits.plus-take" : "limits.less-give", { kw: s.site.export_kw, rest: about(rest) }));
+  text($("site-limits-note"), s.site.other ? t("limits.other") : "");
   if (++looks % 2 && (s.site.on || s.site.other)) message("site-limits");
 
   // The node
-  text($("doing"), hung ? "Hung" : l.mode);
-  text($("doing-note"), hung ? `It was in ${l.mode}. Everything it reports stands still.`
-    : offline ? "Flux Edge is quiet, so this is the fallback"
-    : l.control === "starting" ? "until Flux Edge sends a command"
-    : l.mode === c.mode ? "as Flux Edge asked" : `Flux Edge asked for ${c.mode}`);
+  text($("doing"), hung ? t("node.hung") : t(`mode.${l.mode}`));
+  text($("doing-note"), hung ? t("node.was-in", { mode: l.mode })
+    : offline ? t("node.fallback")
+    : l.control === "starting" ? t("node.until")
+    : l.mode === c.mode ? t("node.as-asked") : t("node.asked-for", { mode: c.mode }));
   count($("import-limit"), l.import_limit, (v) => kw(v));
   text($("import-by"), list(l.import_limited_by));
   count($("charge-limit"), l.charge_limit, (v) => kw(v));
@@ -704,16 +756,16 @@ function show(s) {
   count($("export-limit"), l.export_limit, (v) => kw(v));
   text($("export-by"), list(l.export_limited_by));
   $("fault-bar").hidden = !l.faults;
-  text($("fault-text"), (l.faults ?? "").replaceAll("_", " "));
+  text($("fault-text"), (l.faults ?? []).map((f) => t(`fault.${f}`)).join(t("sum.join")));
   $("pace").hidden = hung;
-  text($("heard-site"), hung ? "not known" : { never: "never heard, no grid power", healthy: "healthy", lost: "lost, reduced limit", "no-grid": "lost, no grid power", recovering: "back, being checked" }[l.site]);
-  text($("heard-trade"), hung ? "not known" : offline ? "lost, fallback" : l.since_command == null ? "never heard" : `${seconds(l.since_command)} ago`);
+  text($("heard-site"), t(hung ? "not-known" : `heard.${l.site}`));
+  text($("heard-trade"), hung ? t("not-known") : offline ? t("quiet.fallback") : l.since_command == null ? t("quiet.never") : t("quiet.ago", { time: seconds(l.since_command) }));
 
   // Grid converter
-  text($("conv-kw"), l.volts === 0 ? "Grid down" : direction(seen.grid, "import", "export"));
-  text($("conv-note"), blind ? "as the hardware reports it. The node cannot see this" : (seen.grid ?? 0) < -.05 ? `of ${about(l.export_limit)} export allowed now` : `of ${about(l.import_limit)} import allowed now`);
-  text($("conv-amps"), seen.amps == null ? "no reading" : `${Math.round(seen.amps)} A`);
-  text($("conv-own"), blind ? "no reading" : kw(l.own, 1));
+  text($("conv-kw"), l.volts === 0 ? t("grid-down") : direction(seen.grid, "import", "export"));
+  text($("conv-note"), blind ? t("conv.blind") : (seen.grid ?? 0) < -.05 ? t("conv.of-export", { kw: about(l.export_limit) }) : t("conv.of-import", { kw: about(l.import_limit) }));
+  text($("conv-amps"), seen.amps == null ? t("no-reading") : `${Math.round(seen.amps)} A`);
+  text($("conv-own"), blind ? t("no-reading") : kw(l.own, 1));
 
   if (isRemote()) showWatchdog(s);
   showOutcome(s);
@@ -721,22 +773,22 @@ function show(s) {
   // Battery
   const stored = blind ? sim.stored : l.stored;
   count($("stored"), stored, (v) => v == null ? "—" : v.toFixed(1));
-  text($("percent"), stored == null ? "no reading" : `${Math.round(100 * stored / id.capacity)} % of ${id.capacity} kWh`);
+  text($("percent"), stored == null ? t("no-reading") : t("battery.percent", { n: Math.round(100 * stored / id.capacity), capacity: id.capacity }));
   gsap.to("#level", { scaleY: (stored ?? 0) / id.capacity, duration: before ? secs(.5) : 0, overwrite: true });
   $("reserve-line").style.bottom = `${100 * id.reserve / id.capacity}%`;
-  text($("reserve-note"), `reserve ${id.reserve} kWh`);
+  text($("reserve-note"), t("battery.reserve", { kwh: id.reserve }));
   const word = seen.battery == null ? "" : Math.abs(seen.battery) < 1 ? "idle" : seen.battery > 0 ? "discharging" : "charging";
   text($("battery-kw"), about(seen.battery));
   $("battery-kw").className = `big ${word}`;
-  text($("battery-word"), word);
+  text($("battery-word"), word && t(`battery.${word}`));
   level.show(stored, id.capacity);
 
   // Cars
   text($("cars-kw"), about(seen.vehicles));
   const two = sim?.cars.every((x) => x.kw > 0);
-  text($("cars-note"), blind ? "as the hardware reports it" : l.demand == null ? "This device does not report what they want." : !l.demand ? "None of them wants power."
-    : (l.held_back >= 1 ? `They want ${kw(l.demand)}. Only ${kw(l.available)} is available, so they charge more slowly.` : `They want ${kw(l.demand)}, and get it. ${kw(l.available)} is available.`)
-      + (two && id.each_kw < id.vehicle_kw ? ` With two cars, each can have up to ${id.each_kw} kW.` : ""));
+  const each = two && id.each_kw < id.vehicle_kw ? ` ${t("cars.each", { kw: id.each_kw })}` : "";
+  text($("cars-note"), blind ? t("cars.blind") : l.demand == null ? t("cars.not-reported") : !l.demand ? t("cars.none-wants")
+    : t(l.held_back >= 1 ? "cars.held-back" : "cars.all", { want: kw(l.demand), available: kw(l.available) }) + each);
   if (sim) {
     sim.cars.forEach((car, i) => {
       const b = bays[i], here = car.kw > 0;
@@ -745,9 +797,9 @@ function show(s) {
         else gsap.to(b.car, { x: 320, autoAlpha: b.here == null ? 0 : 1, duration: b.here == null ? 0 : secs(.7), ease: "power2.in", overwrite: true, onComplete: () => gsap.set(b.car, { autoAlpha: 0 }) });
         b.here = here;
       }
-      text(b.gets, here ? `getting ${about(sim.each_vehicle[i])}` : "no car");
-      text(b.says, !here ? "" : car.kwh === 0 ? `Full. It wanted ${kw(car.kw)}.` : `Wants ${kw(car.kw)}${car.kwh == null ? "." : `. ${car.kwh.toFixed(1)} kWh to go.`}`);
-      text(b.go, here ? "Change" : "Arrive");
+      text(b.gets, here ? t("cars.getting", { kw: about(sim.each_vehicle[i]) }) : t("cars.no-car"));
+      text(b.says, !here ? "" : t(car.kwh === 0 ? "cars.full" : car.kwh == null ? "cars.says" : "cars.says-to-go", { kw: kw(car.kw), kwh: car.kwh?.toFixed(1) }));
+      text(b.go, t(here ? "cars.change" : "cars.arrive"));
       b.leave.disabled ||= !here;
     });
     // Solar
@@ -758,7 +810,7 @@ function show(s) {
     for (const b of linkButtons) b.setAttribute("aria-pressed", String(cut));
   }
   text($("sun-kw"), about(seen.solar));
-  text($("sun-note"), !sim ? "" : !sim.sun ? "no sun" : (seen.solar ?? 0) >= sim.sun - .1 ? "all of it used" : `of ${about(sim.sun)} available`);
+  text($("sun-note"), !sim ? "" : !sim.sun ? t("sun.none") : (seen.solar ?? 0) >= sim.sun - .1 ? t("sun.all") : t("sun.of", { kw: about(sim.sun) }));
 
   // The wires
   const toDc = seen.grid == null ? null : seen.grid > 0 ? Math.max(0, seen.grid - (l.own ?? 0)) : seen.grid;

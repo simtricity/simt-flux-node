@@ -219,3 +219,8 @@ html:has(.docs) { scroll-padding-top: 16px; }
   .docs .registers td:nth-child(4), .docs.has-live .registers .now { display: block; width: auto; border: 0; padding: 1px 0; }
   .docs:not(.has-live) .registers .now { display: none; }
 }
+
+/* Chinese: the computer's own font, as one built in would be several megabytes. It has no capitals to space out. */
+body:lang(zh) { font-family: "Plex Mono", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif; }
+:lang(zh) :is(h1, .title, .who h2) { font-family: "Titillium", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif; }
+:lang(zh) :is(h2, h3, .bus) { letter-spacing: 0; }

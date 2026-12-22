@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>vflux test page</title>
+<title data-t="page.title"></title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>vflux test page</h1>
-  <nav aria-label="Pages"><a href="./" aria-current="page">Test page</a><a href="run.html">On the device</a><a href="remote.html">Remote</a><a href="build.html">Build your own</a></nav>
+  <h1 data-t="page.name"></h1>
+  <nav data-t-aria-label="nav.label"><a href="./" aria-current="page" data-t="nav.test"></a><a href="run.html" data-t="nav.run"></a><a href="remote.html" data-t="nav.remote"></a><a href="build.html" data-t="nav.build"></a></nav>
   <p id="about" class="quiet"></p>
-  <button id="motion" type="button" aria-pressed="true">Movement</button>
+  <button id="language" type="button"></button>
+  <button id="motion" type="button" aria-pressed="true"></button>
 </header>
 <p id="banner" role="status" hidden></p>
 <p id="error" role="alert" hidden></p>
@@ -22,122 +23,122 @@
   <svg id="wires" aria-hidden="true"></svg>
 
   <section class="level" aria-labelledby="h-hardware">
-    <div class="who"><b aria-hidden="true">1</b><h2 id="h-hardware">Hardware</h2><p>Decided when the device is ordered, installed and commissioned.</p></div>
+    <div class="who"><b aria-hidden="true">1</b><h2 id="h-hardware" data-t="hardware.title"></h2><p data-t="hardware.who"></p></div>
     <div class="in">
       <div class="box wide">
         <div class="bar">
-          <label>Device <select id="hardware"></select></label>
+          <label data-t="hardware.device"> <select id="hardware"></select></label>
           <p class="note" id="hardware-note"></p>
-          <button type="submit" class="main apply" form="settings-form">Apply and restart</button>
+          <button type="submit" class="main apply" form="settings-form" data-t="hardware.apply"></button>
         </div>
         <ul id="hardware-errors" hidden></ul>
         <div class="group" data-group="device/hardware"></div>
-        <p class="note under"><span id="settings-note"></span> <span id="saves"><a href="api/hardware.toml" download="my-device.toml">Save as a hardware file</a> <a href="api/fluxnode.toml" download="fluxnode.toml">Save all settings</a></span></p>
+        <p class="note under"><span id="settings-note"></span> <span id="saves"><a href="api/hardware.toml" download="my-device.toml" data-t="hardware.save"></a> <a href="api/fluxnode.toml" download="fluxnode.toml" data-t="hardware.save-all"></a></span></p>
       </div>
     </div>
   </section>
 
   <section class="level" aria-labelledby="h-site">
-    <div class="who"><b aria-hidden="true">2</b><h2 id="h-site">Site</h2><p>Can change from time to time, such as the limits agreed with the network operator. <strong class="when-remote">Flux Node runs here.</strong></p></div>
+    <div class="who"><b aria-hidden="true">2</b><h2 id="h-site" data-t="site.title"></h2><p data-t="site.who"> <strong class="when-remote" data-t="site.node-here"></strong></p></div>
     <div class="in" id="level-site">
       <div class="box" id="supply">
-        <h3>Grid connection</h3>
-        <label class="row">Import limit (MIC) <span class="field"><input id="in-mic" inputmode="decimal" autocomplete="off"> kW</span></label>
-        <label class="row">Export limit (MEC) <span class="field"><input id="in-mec" inputmode="decimal" autocomplete="off"> kW</span></label>
-        <p class="note total">Crossing the boundary now</p>
+        <h3 data-t="supply.title"></h3>
+        <label class="row" data-t="supply.import"> <span class="field"><input id="in-mic" inputmode="decimal" autocomplete="off"> kW</span></label>
+        <label class="row" data-t="supply.export"> <span class="field"><input id="in-mec" inputmode="decimal" autocomplete="off"> kW</span></label>
+        <p class="note total" data-t="supply.now"></p>
         <p class="big" id="boundary"></p>
         <div class="count" aria-hidden="true"><div id="boundary-bar"></div></div>
         <p class="note" id="boundary-note"></p>
         <p class="caution" id="supply-warning" hidden></p>
-        <div class="break sim">Break: <button type="button" data-fail="grid-down">grid down</button></div>
+        <div class="break sim" data-t="break"><button type="button" data-fail="grid-down" data-t="fail.grid-down"></button></div>
       </div>
       <div class="box span2" id="others">
-        <h3>Uncontrolled flows <span>Flux Edge measures them but cannot change them</span></h3>
+        <h3 data-t="others.title"> <span data-t="others.note"></span></h3>
         <div class="half">
           <div>
-            <p class="note">Other load on the site</p>
-            <label class="slide">Load now <output id="load-out"></output><input type="range" id="in-load" aria-label="Uncontrolled load now, kW" min="0" step="1"></label>
-            <label class="row">Most load <span class="field"><input id="in-load-max" inputmode="decimal" autocomplete="off"> kW</span></label>
-            <div class="break try">Try: <button type="button" id="max-load" class="drive">max load</button><button type="button" id="no-load" class="drive">no load</button></div>
+            <p class="note" data-t="others.load"></p>
+            <label class="slide" data-t="others.load-now"> <output id="load-out"></output><input type="range" id="in-load" data-t-aria-label="others.load-now-label" min="0" step="1"></label>
+            <label class="row" data-t="others.load-most"> <span class="field"><input id="in-load-max" inputmode="decimal" autocomplete="off"> kW</span></label>
+            <div class="break try" data-t="try"><button type="button" id="max-load" class="drive" data-t="others.max-load"></button><button type="button" id="no-load" class="drive" data-t="others.no-load"></button></div>
           </div>
           <div>
-            <p class="note">Other solar on the site</p>
-            <label class="slide">Solar now <output id="pv-out"></output><input type="range" id="in-pv" aria-label="Uncontrolled solar now, kW" min="0" step="1"></label>
-            <label class="row">Most solar <span class="field"><input id="in-pv-max" inputmode="decimal" autocomplete="off"> kW</span></label>
-            <div class="break try">Try: <button type="button" id="max-pv" class="drive">max solar</button><button type="button" id="no-pv" class="drive">no solar</button></div>
+            <p class="note" data-t="others.solar"></p>
+            <label class="slide" data-t="others.solar-now"> <output id="pv-out"></output><input type="range" id="in-pv" data-t-aria-label="others.solar-now-label" min="0" step="1"></label>
+            <label class="row" data-t="others.solar-most"> <span class="field"><input id="in-pv-max" inputmode="decimal" autocomplete="off"> kW</span></label>
+            <div class="break try" data-t="try"><button type="button" id="max-pv" class="drive" data-t="others.max-solar"></button><button type="button" id="no-pv" class="drive" data-t="others.no-solar"></button></div>
           </div>
         </div>
       </div>
       <div class="box span2" id="edge">
         <div class="half">
           <div id="trade">
-            <h3>Flux Edge: trading <span class="sending" id="trade-on"></span></h3>
-            <p class="note">Click a mode to send it</p>
-            <div id="mode-list" role="group" aria-label="Mode"></div>
+            <h3 data-t="trade.title"> <span class="sending" id="trade-on"></span></h3>
+            <p class="note" data-t="trade.note"></p>
+            <div id="mode-list" role="group" data-t-aria-label="trade.mode"></div>
             <form id="limits">
-              <label class="row">Import limit <span class="field"><input id="in-import" inputmode="decimal" placeholder="none" autocomplete="off"> kW</span></label>
-              <label class="row export">Export limit <span class="field"><input id="in-export" inputmode="decimal" placeholder="none" autocomplete="off"> kW</span></label>
-              <label class="row">Charge limit <span class="field"><input id="in-charge" inputmode="decimal" placeholder="none" autocomplete="off"> kW</span></label>
-              <label class="row">Discharge limit <span class="field"><input id="in-discharge" inputmode="decimal" placeholder="none" autocomplete="off"> kW</span></label>
-              <label class="row">Stop energy <span class="field"><input id="in-stop" inputmode="decimal" placeholder="none" autocomplete="off"> kWh</span></label>
-              <button type="submit">Send limits</button>
+              <label class="row" data-t="trade.import"> <span class="field"><input id="in-import" inputmode="decimal" data-t-placeholder="unlimited" autocomplete="off"> kW</span></label>
+              <label class="row export" data-t="trade.export"> <span class="field"><input id="in-export" inputmode="decimal" data-t-placeholder="unlimited" autocomplete="off"> kW</span></label>
+              <label class="row" data-t="trade.charge"> <span class="field"><input id="in-charge" inputmode="decimal" data-t-placeholder="unlimited" autocomplete="off"> kW</span></label>
+              <label class="row" data-t="trade.discharge"> <span class="field"><input id="in-discharge" inputmode="decimal" data-t-placeholder="unlimited" autocomplete="off"> kW</span></label>
+              <label class="row" data-t="trade.stop-energy"> <span class="field"><input id="in-stop" inputmode="decimal" data-t-placeholder="unlimited" autocomplete="off"> kWh</span></label>
+              <button type="submit" data-t="trade.send"></button>
             </form>
             <p class="note" id="trade-note"></p>
-            <div class="break">Break: <button type="button" id="stop-trade" class="drive">stop trading</button></div>
+            <div class="break" data-t="break"><button type="button" id="stop-trade" class="drive" data-t="trade.stop"></button></div>
           </div>
           <div id="site-limits">
-            <h3>Flux Edge: site limits <span class="sending" id="site-limits-on"></span></h3>
-            <p class="note">This device may import</p>
+            <h3 data-t="limits.title"> <span class="sending" id="site-limits-on"></span></h3>
+            <p class="note" data-t="limits.may-import"></p>
             <p class="big" id="may-import"></p>
             <p class="note" id="may-import-amps"></p>
             <p class="note why" id="may-import-why"></p>
-            <div class="export"><p class="note">This device may export</p><p class="big" id="may-export"></p><p class="note" id="may-export-amps"></p><p class="note why" id="may-export-why"></p></div>
+            <div class="export"><p class="note" data-t="limits.may-export"></p><p class="big" id="may-export"></p><p class="note" id="may-export-amps"></p><p class="note why" id="may-export-why"></p></div>
             <p class="note" id="site-limits-note"></p>
-            <div class="break">Break: <button type="button" id="stop-site-limits" class="drive">stop site limits</button><button type="button" data-link class="drive when-on-device">cut the link</button></div>
+            <div class="break" data-t="break"><button type="button" id="stop-site-limits" class="drive" data-t="limits.stop"></button><button type="button" data-link class="drive when-on-device" data-t="link.cut"></button></div>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <div class="bus" id="ac-bus">AC bus</div>
+  <div class="bus" id="ac-bus" data-t="bus.ac"></div>
 
   <section class="level" aria-labelledby="h-ac">
-    <div class="who"><b aria-hidden="true">3</b><h2 id="h-ac">Device, AC side</h2><p class="when-on-device">The grid converter. <strong>Flux Node runs here</strong>, and carries on if the site goes quiet.</p><p class="when-remote">The grid converter, and what stops the device if the site goes quiet.</p></div>
+    <div class="who"><b aria-hidden="true">3</b><h2 id="h-ac" data-t="ac.title"></h2><p class="when-on-device" data-t="ac.who-device"></p><p class="when-remote" data-t="ac.who-remote"></p></div>
     <div class="in" id="level-ac">
       <div class="box" id="conv">
-        <h3>Grid converter</h3>
+        <h3 data-t="conv.title"></h3>
         <p class="big" id="conv-kw"></p>
         <p class="note" id="conv-note"></p>
-        <div class="row">Highest phase <strong id="conv-amps"></strong></div>
-        <div class="row">Own use <strong id="conv-own"></strong></div>
+        <div class="row" data-t="conv.phase"> <strong id="conv-amps"></strong></div>
+        <div class="row" data-t="conv.own"> <strong id="conv-own"></strong></div>
         <div class="group" data-group="grid/hardware"></div>
         <div class="group" data-group="grid/site"></div>
-        <div class="break sim">Break: <button type="button" data-fail="grid-ignores-limit">ignores limit</button><button type="button" data-fail="grid-reading-frozen">reading frozen</button><button type="button" data-fail="hardware-silent" class="when-on-device">hardware silent</button><button type="button" data-fail="grid-trip">grid trip</button></div>
+        <div class="break sim" data-t="break"><button type="button" data-fail="grid-ignores-limit" data-t="fail.grid-ignores-limit"></button><button type="button" data-fail="grid-reading-frozen" data-t="fail.reading-frozen"></button><button type="button" data-fail="hardware-silent" class="when-on-device" data-t="fail.hardware-silent"></button><button type="button" data-fail="grid-trip" data-t="fail.grid-trip"></button></div>
       </div>
 
       <div class="box span2 loop" id="node">
         <div class="half">
           <div>
-            <h3>Flux Node: the control loop <span id="pace"><i class="live"></i>every second</span></h3>
+            <h3 data-t="node.title"> <span id="pace"><i class="live"></i><span data-t="node.pace"></span></span></h3>
             <p class="big" id="doing"></p>
             <p class="note" id="doing-note"></p>
-            <div class="limits"><div class="row">Import limit <strong id="import-limit"></strong></div>
-            <div class="row by">set by <span id="import-by"></span></div>
-            <div class="row export">Export limit <strong id="export-limit"></strong></div>
-            <div class="row by export">set by <span id="export-by"></span></div>
-            <div class="row">Charge limit <strong id="charge-limit"></strong></div>
-            <div class="row by">set by <span id="charge-by"></span></div>
-            <div class="row">Discharge limit <strong id="discharge-limit"></strong></div>
-            <div class="row by">set by <span id="discharge-by"></span></div></div>
-            <div id="fault-bar" hidden><span id="fault-text"></span><button type="button" id="clear">Clear faults</button></div>
-            <div class="break sim">Break: <button type="button" data-fail="node-hung">hang the loop</button></div>
+            <div class="limits"><div class="row" data-t="trade.import"> <strong id="import-limit"></strong></div>
+            <div class="row by" data-t="set-by"><span id="import-by"></span></div>
+            <div class="row export" data-t="trade.export"> <strong id="export-limit"></strong></div>
+            <div class="row by export" data-t="set-by"><span id="export-by"></span></div>
+            <div class="row" data-t="trade.charge"> <strong id="charge-limit"></strong></div>
+            <div class="row by" data-t="set-by"><span id="charge-by"></span></div>
+            <div class="row" data-t="trade.discharge"> <strong id="discharge-limit"></strong></div>
+            <div class="row by" data-t="set-by"><span id="discharge-by"></span></div></div>
+            <div id="fault-bar" hidden><span id="fault-text"></span><button type="button" id="clear" data-t="node.clear"></button></div>
+            <div class="break sim" data-t="break"><button type="button" data-fail="node-hung" data-t="fail.node-hung"></button></div>
           </div>
           <div>
-            <h3>If Flux Edge goes quiet</h3>
-            <div class="row">Site message <strong id="heard-site"></strong></div>
+            <h3 data-t="quiet.title"></h3>
+            <div class="row" data-t="quiet.site"> <strong id="heard-site"></strong></div>
             <div class="group" data-group="site-limits/site"></div>
-            <div class="row">Trading message <strong id="heard-trade"></strong></div>
+            <div class="row" data-t="quiet.trade"> <strong id="heard-trade"></strong></div>
             <div class="group" data-group="trading/site"></div>
           </div>
         </div>
@@ -146,11 +147,11 @@
       <div class="box span2" id="watch" hidden>
         <div class="half">
           <div>
-            <h3 id="watch-title">Watchdog</h3>
+            <h3 id="watch-title"></h3>
             <p class="big" id="watch-left"></p>
             <div class="count" aria-hidden="true"><div id="watch-bar"></div></div>
             <p class="note" id="watch-note"></p>
-            <div class="break sim">Break: <button type="button" data-link class="drive">cut the link</button></div>
+            <div class="break sim" data-t="break"><button type="button" data-link class="drive" data-t="link.cut"></button></div>
           </div>
           <div id="watch-settings">
             <div class="group" data-group="watchdog/hardware"></div>
@@ -162,11 +163,11 @@
   </section>
 
   <section class="level" aria-labelledby="h-dc">
-    <div class="who"><b aria-hidden="true">4</b><h2 id="h-dc">Device, DC side</h2><p>The DC bus and the battery, with cars and solar if the device has them.</p></div>
+    <div class="who"><b aria-hidden="true">4</b><h2 id="h-dc" data-t="dc.title"></h2><p data-t="dc.who"></p></div>
     <div class="in dc" id="level-dc">
-      <div class="bus wide" id="bus">DC bus</div>
+      <div class="bus wide" id="bus" data-t="bus.dc"></div>
       <div class="box" id="battery">
-        <h3>Battery</h3>
+        <h3 data-t="battery.title"></h3>
         <div class="cell">
           <div id="tank" aria-hidden="true"><div id="level"></div><div id="reserve-line"></div></div>
           <div>
@@ -177,24 +178,24 @@
             <p class="note" id="reserve-note"></p>
           </div>
         </div>
-        <label class="slide sim">Set level <output id="level-out"></output><input type="range" id="in-level" aria-label="Battery level, kWh" min="0" step="1"></label>
+        <label class="slide sim" data-t="battery.level"> <output id="level-out"></output><input type="range" id="in-level" data-t-aria-label="battery.level-label" min="0" step="1"></label>
         <div class="group" data-group="battery/hardware"></div>
         <div class="group" data-group="battery/site"></div>
-        <div class="break sim">Break: <button type="button" data-fail="battery-out">battery out</button><button type="button" data-fail="battery-reading-frozen">reading frozen</button></div>
+        <div class="break sim" data-t="break"><button type="button" data-fail="battery-out" data-t="fail.battery-out"></button><button type="button" data-fail="battery-reading-frozen" data-t="fail.reading-frozen"></button></div>
       </div>
       <div class="box maybe" id="cars">
-        <h3>Cars</h3>
+        <h3 data-t="cars.title"></h3>
         <p class="big" id="cars-kw"></p>
         <p class="note" id="cars-note"></p>
         <div id="bays" class="sim"></div>
         <div class="group" data-group="cars/hardware"></div>
       </div>
       <div class="box maybe" id="sun">
-        <h3>Solar</h3>
+        <h3 data-t="sun.title"></h3>
         <svg id="sun-art" viewBox="-40 -40 80 80" aria-hidden="true"><g id="rays"></g><circle r="15"/></svg>
         <p class="big" id="sun-kw"></p>
         <p class="note" id="sun-note"></p>
-        <label class="slide sim">Sun now <output id="sun-out"></output><input type="range" id="in-sun" aria-label="Sun available, kW" min="0" step="1"></label>
+        <label class="slide sim" data-t="sun.now"> <output id="sun-out"></output><input type="range" id="in-sun" data-t-aria-label="sun.now-label" min="0" step="1"></label>
         <div class="group" data-group="solar/hardware"></div>
       </div>
     </div>
@@ -204,12 +205,12 @@
   <div id="pills"></div>
 </main>
 
-<p id="key"><span><svg viewBox="0 0 36 8" aria-hidden="true"><path class="power" d="M0 4H36"/></svg> power</span><span><svg viewBox="0 0 36 8" aria-hidden="true"><path class="signal" d="M0 4H36"/></svg> messages</span><span><span class="chip">Hardware</span> filled in by the hardware file</span></p>
-<details id="log-box"><summary>Node log</summary><pre id="log"></pre></details>
+<p id="key"><span><svg viewBox="0 0 36 8" aria-hidden="true"><path class="power" d="M0 4H36"/></svg> <span data-t="key.power"></span></span><span><svg viewBox="0 0 36 8" aria-hidden="true"><path class="signal" d="M0 4H36"/></svg> <span data-t="key.messages"></span></span><span><span class="chip" data-t="hardware.title"></span> <span data-t="key.hardware"></span></span></p>
+<details id="log-box"><summary data-t="log.title"></summary><pre id="log"></pre></details>
 
 <div id="pending" hidden>
   <p id="settings-error" role="alert" hidden></p>
-  <div><span id="pending-text"></span><button type="button" id="undo">Undo changes</button><button type="submit" class="main apply" form="settings-form">Apply and restart</button></div>
+  <div><span id="pending-text"></span><button type="button" id="undo" data-t="pending.undo"></button><button type="submit" class="main apply" form="settings-form" data-t="hardware.apply"></button></div>
 </div>
 
 <template id="bay">
@@ -217,10 +218,10 @@
     <div class="road"><svg class="car" viewBox="0 0 120 50" aria-hidden="true"><path class="body" d="M8 36 V27 Q8 22 14 21 L28 19 L42 8 Q45 6 49 6 H76 Q80 6 83 9 L95 19 L107 22 Q113 23 113 29 V36 Z"/><path class="glass" d="M36 19 L46 10 H59 V19 Z M64 19 V10 H75 L85 19 Z"/><circle cx="32" cy="37" r="8"/><circle cx="90" cy="37" r="8"/></svg></div>
     <div class="row"><span class="which"></span> <strong class="gets"></strong></div>
     <p class="note says"></p>
-    <form><label class="row">Wants <span class="field"><input class="kw" name="kw" inputmode="decimal" autocomplete="off"> kW</span></label><label class="row">Up to <span class="field"><input class="kwh" name="kwh" inputmode="decimal" placeholder="no end" autocomplete="off"> kWh</span></label><div class="btns"><button type="submit" class="main go"></button><button type="button" class="leave">Leave</button></div></form>
+    <form><label class="row" data-t="cars.wants"> <span class="field"><input class="kw" name="kw" inputmode="decimal" autocomplete="off"> kW</span></label><label class="row" data-t="cars.up-to"> <span class="field"><input class="kwh" name="kwh" inputmode="decimal" data-t-placeholder="cars.no-end" autocomplete="off"> kWh</span></label><div class="btns"><button type="submit" class="main go"></button><button type="button" class="leave" data-t="cars.leave"></button></div></form>
   </div>
 </template>
 <script src="gsap.min.js"></script>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

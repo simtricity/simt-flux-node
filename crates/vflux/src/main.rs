@@ -15,6 +15,7 @@ mod hardware;
 mod session;
 mod tests;
 mod ui;
+mod words;
 
 use device::{
     control_name, fault_names, in_range, mode_name, site_name, Connector, Device, Live, Order,
@@ -110,7 +111,7 @@ pub fn option(args: &mut Vec<String>, name: &str) -> Result<Option<String>, Stri
 
 fn number(text: &str, what: &str) -> Result<f64, String> {
     match text.parse::<f64>() {
-        Ok(v) => in_range(v, what),
+        Ok(v) => Ok(in_range(v, what)?),
         _ => Err(format!("{what} must be a number, not {text}")),
     }
 }

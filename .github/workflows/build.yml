@@ -1,6 +1,6 @@
-# Tests every push, then builds the programs for Windows and three kinds of Linux, and tries each one.
-# A tag such as v0.4.1 also makes a draft release. A person adds the Mac downloads, which are built and
-# tested on a Mac with the same scripts, then checks and publishes it.
+# Tests every push, and builds and tries the programs on two kinds of Mac, on Windows and on three kinds of Linux.
+# A tag such as v0.4.1 also makes a draft release with all six downloads. A person checks and publishes it.
+# GitHub can take ten minutes or more to find a free Mac.
 name: build
 on:
   push:
@@ -48,6 +48,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: mac-apple, runner: macos-15, target: aarch64-apple-darwin }
+          - { name: mac-intel, runner: macos-15-intel, target: x86_64-apple-darwin }
           - { name: windows, runner: windows-2025, target: x86_64-pc-windows-msvc }
           - { name: linux-intel-amd, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
           - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
@@ -78,6 +80,7 @@ jobs:
           here="$PWD/target/packages"
           cd "$RUNNER_TEMP/try"
           case "$NAME" in
+            mac-*) unzip -q "$here"/*.zip ;;
             windows) 7z x -bso0 "$here"/*.zip ;;
             *) tar -xzf "$here"/*.tar.gz ;;
           esac

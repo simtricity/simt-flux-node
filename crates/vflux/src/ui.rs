@@ -7,6 +7,7 @@ use crate::device::{Connector, Order};
 use crate::hardware::{self, Vendors};
 use crate::option;
 use crate::session::{NewValue, Session, Supply, Target};
+use crate::words::{said, Said};
 use fluxnode_core::{Limit, Mode};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -33,6 +34,8 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ("/remote.html", "text/html; charset=utf-8", include_bytes!("../ui/remote.html")),
     ("/build.html", "text/html; charset=utf-8", include_bytes!("../ui/build.html")),
     ("/docs.js", "text/javascript; charset=utf-8", include_bytes!("../ui/docs.js")),
+    ("/lang/en.json", "application/json", include_bytes!("../ui/lang/en.json")),
+    ("/lang/zh-CN.json", "application/json", include_bytes!("../ui/lang/zh-CN.json")),
     ("/app.js", "text/javascript; charset=utf-8", include_bytes!("../ui/app.js")),
     (
         "/gsap.min.js",
@@ -138,10 +141,10 @@ impl From<Letter> for Connector {
     }
 }
 
-fn perform(s: &Session, a: Action) -> Result<(), String> {
+fn perform(s: &Session, a: Action) -> Result<(), Said> {
     match a {
         Action::Command { mode, import, export, charge, discharge, stop } => s.command(Order {
-            mode: Mode::from_name(&mode).ok_or(format!("unknown mode {mode}"))?,
+            mode: Mode::from_name(&mode).ok_or(said("say.unknown-mode").with("name", &mode))?,
             import: import.into(),
             export: export.into(),
             charge: charge.into(),
@@ -248,8 +251,8 @@ fn reply(status: &'static str, kind: &'static str, body: impl Into<Vec<u8>>) -> 
     Reply { status, kind, extra: "", body: body.into() }
 }
 
-fn refuse(status: &'static str, why: &str) -> Reply {
-    reply(status, "application/json", serde_json::json!({ "error": why }).to_string())
+fn refuse(status: &'static str, why: impl Into<Said>) -> Reply {
+    reply(status, "application/json", serde_json::json!({ "error": why.into() }).to_string())
 }
 
 fn connection(mut stream: TcpStream, port: u16, session: &Session) -> io::Result<()> {
@@ -259,7 +262,7 @@ fn connection(mut stream: TcpStream, port: u16, session: &Session) -> io::Result
         Ok(Some(r)) => answer(&r, port, session),
         Ok(None) => return Ok(()),
         Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-            refuse("400 Bad Request", &e.to_string())
+            refuse("400 Bad Request", e.to_string())
         }
         Err(e) => return Err(e),
     };
@@ -324,7 +327,7 @@ fn answer(r: &Request, port: u16, session: &Session) -> Reply {
     let origin = header("origin");
     let same = origin.is_none_or(|o| hosts.iter().any(|h| o.strip_prefix("http://") == Some(h)));
     if !ours || !same {
-        return refuse("403 Forbidden", "only this program's own page may use it");
+        return refuse("403 Forbidden", said("say.own-page-only"));
     }
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/api/state") => reply("200 OK", "application/json", session.state().to_string()),
@@ -336,25 +339,25 @@ fn answer(r: &Request, port: u16, session: &Session) -> Reply {
                 extra: "Content-Disposition: attachment; filename=\"fluxnode.toml\"\r\n",
                 ..reply("200 OK", "application/toml", text)
             },
-            None => refuse("404 Not Found", "this page did not start fluxnode"),
+            None => refuse("404 Not Found", said("say.not-ours-file")),
         },
         ("GET", "/api/hardware.toml") => match session.hardware_file() {
             Some(text) => Reply {
                 extra: "Content-Disposition: attachment; filename=\"my-device.toml\"\r\n",
                 ..reply("200 OK", "application/toml", text)
             },
-            None => refuse("404 Not Found", "this page did not start fluxnode"),
+            None => refuse("404 Not Found", said("say.not-ours-file")),
         },
         ("POST", "/api/do") => {
             if header("content-type") != Some("application/json") {
                 return refuse("415 Unsupported Media Type", "send application/json");
             }
             let done = serde_json::from_slice(&r.body)
-                .map_err(|e| format!("not understood: {e}"))
+                .map_err(|e| said("say.not-understood").with("why", e))
                 .and_then(|a| perform(session, a));
             match done {
                 Ok(()) => reply("200 OK", "application/json", session.state().to_string()),
-                Err(e) => refuse("400 Bad Request", &e),
+                Err(e) => refuse("400 Bad Request", e),
             }
         }
         ("GET", path) => match FILES.iter().find(|f| f.0 == path) {
