@@ -116,5 +116,7 @@ address breaks every client: raise `MAP_VERSION`.
 
 ## GitHub
 
-`.github/workflows/build.yml` tests every push, and builds and tries the programs for six kinds of computer. A tag such as
-`v0.4.1` also makes a **draft** release, which a person checks and publishes. Do not push, tag or publish unless you are told to.
+`.github/workflows/build.yml` tests pull requests and `main`, and builds and tries the programs for Windows and Linux. A tag
+such as `v0.4.1` also makes a **draft** release. The Mac downloads are made on a Mac and added to it, and `SHA256SUMS` made
+again: build with `--target aarch64-apple-darwin`, run `scripts/acceptance.sh` with `FLUXNODE_BIN`, then
+`scripts/package.sh aarch64-apple-darwin mac-apple`; the same for `x86_64-apple-darwin` and `mac-intel`. A person publishes it. Do not push, tag or publish unless you are told to.
