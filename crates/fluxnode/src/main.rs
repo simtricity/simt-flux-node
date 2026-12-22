@@ -8,6 +8,7 @@ mod store;
 
 use config::{Adapter, Config, TripInput};
 use fluxnode_core::{Controller, Hardware, Saved};
+use fluxnode_modbus::log;
 use fluxnode_modbus::server;
 use link::Link;
 use registers::App;
@@ -36,7 +37,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("fluxnode: {e}");
+            log!("fluxnode: {e}");
             ExitCode::FAILURE
         }
     }
@@ -73,10 +74,7 @@ fn run() -> Result<(), String> {
         Ok(s) => (s.unwrap_or_default(), false),
         Err(e) => {
             // The safe start: both limits at zero until Flux sends a command.
-            eprintln!(
-                "cannot use {}: {e}. Starting as a new device.",
-                config.storage.path.display()
-            );
+            log!("cannot use {}: {e}. Starting as a new device.", config.storage.path.display());
             (Saved::default(), true)
         }
     };
@@ -115,10 +113,10 @@ fn run() -> Result<(), String> {
     std::thread::spawn(move || {
         let e = server::serve(listener, options, registers);
         // Without Modbus the device cannot be controlled. Stop, and let the hardware make itself safe.
-        eprintln!("fluxnode: modbus server stopped: {e}");
+        log!("fluxnode: modbus server stopped: {e}");
         std::process::exit(1);
     });
-    eprintln!(
+    log!(
         "fluxnode {} listening on {}:{}, settings checksum {:08x}",
         env!("CARGO_PKG_VERSION"),
         address.0,
@@ -126,7 +124,7 @@ fn run() -> Result<(), String> {
         config.checksum()
     );
     if config.hardware.adapter == Adapter::Simulator {
-        eprintln!("the hardware is VIRTUAL: hardware.adapter is \"simulator\"");
+        log!("the hardware is VIRTUAL: hardware.adapter is \"simulator\"");
     }
     control_loop(&app, hardware.as_mut(), &store)
 }
@@ -165,14 +163,14 @@ fn control_loop(app: &Arc<App>, hardware: &mut dyn Hardware, store: &Store) -> !
         if link.may_write(app.now()) {
             let taken = hardware.write(&setpoints).is_ok();
             if link.wrote(app.now(), answered, taken) {
-                eprintln!("the hardware refuses setpoints: leaving it alone so that it stops");
+                log!("the hardware refuses setpoints: leaving it alone so that it stops");
             }
         }
 
         let state = (status.control_state, status.site_state, status.mode_in_effect, status.faults);
         if shown != Some(state) {
             shown = Some(state);
-            eprintln!(
+            log!(
                 "now {:?}, site signal {:?}, mode {}, faults {:#x}",
                 state.0,
                 state.1,
@@ -185,7 +183,7 @@ fn control_loop(app: &Arc<App>, hardware: &mut dyn Hardware, store: &Store) -> !
             saved_at = Instant::now();
             let result = store.save(&s);
             if let Err(e) = &result {
-                eprintln!("cannot save state: {e}");
+                log!("cannot save state: {e}");
             }
             app.shared.lock().unwrap().controller.set_storage_failed(result.is_err());
         }

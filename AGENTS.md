@@ -24,6 +24,7 @@ cargo test                                   # everything but acceptance: about 
 ./scripts/acceptance.sh                      # needs a shell. Real timers, all supplied devices: about a minute
 ./scripts/acceptance.sh T-05 T-09            # only these
 cargo fmt --check && cargo clippy --all-targets      # both must be clean
+./scripts/licences.py                        # after any change to Cargo.lock
 ./scripts/ui.sh                              # test page on 127.0.0.1:8150, with its own node on 1502. Runs until stopped
 ```
 
@@ -97,6 +98,7 @@ address breaks every client: raise `MAP_VERSION`.
 - `fluxnode-core` does no input or output, and is given the time. Keep it so: that is how hours are tested in milliseconds.
 - Do not add dependencies to `fluxnode`, `fluxnode-core` or `fluxnode-modbus` without asking. They have only `serde` and
   `toml`.
+- In `fluxnode` and `fluxnode-modbus`, log with `log!`, never `eprintln!`, which stops the node if its log goes away.
 - `vflux` must work offline and answer only on 127.0.0.1.
 - Keep the virtual registers, 900 to 915, out of any real device.
 - Do not say that this software, or a site using it, is certified or complies with G100 or any other rule. A pass on virtual
@@ -111,3 +113,10 @@ address breaks every client: raise `MAP_VERSION`.
 - **trading**: the slow message, with a mode and four limits. **site limits**: the every-second message, in amps per phase.
 - **reduced limit**: used when site limits stop arriving. **fallback**: used when trading stops.
 - Write plainly, in British English. Say "the node" for the control loop, and `vflux` only for the kit.
+
+## GitHub
+
+`.github/workflows/build.yml` tests pull requests and `main`, and builds and tries the programs for Windows and Linux. A tag
+such as `v0.4.1` also makes a **draft** release. The Mac downloads are made on a Mac and added to it, and `SHA256SUMS` made
+again: build with `--target aarch64-apple-darwin`, run `scripts/acceptance.sh` with `FLUXNODE_BIN`, then
+`scripts/package.sh aarch64-apple-darwin mac-apple`; the same for `x86_64-apple-darwin` and `mac-intel`. A person publishes it. Do not push, tag or publish unless you are told to.

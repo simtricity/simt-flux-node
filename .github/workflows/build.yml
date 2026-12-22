@@ -1,0 +1,129 @@
+# Tests every push, then builds the programs for Windows and three kinds of Linux, and tries each one.
+# A tag such as v0.4.1 also makes a draft release. A person adds the Mac downloads, which are built and
+# tested on a Mac with the same scripts, then checks and publishes it.
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  RUST: "1.96.0"
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal --component rustfmt,clippy && rustup default "$RUST"
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: The notices are what the script writes
+        run: ./scripts/licences.py && git diff --exit-code LICENCES-RUST.txt
+      - name: The oldest Rust that Cargo.toml promises
+        run: rustup toolchain install 1.85 --profile minimal && cargo +1.85 check --locked --all-targets
+
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { name: linux-intel-amd, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { name: linux-arm32, runner: ubuntu-24.04, target: armv7-unknown-linux-musleabihf }
+    env:
+      TARGET: ${{ matrix.target }}
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal --target "$TARGET" && rustup default "$RUST"
+      - run: cargo build --release --locked --target "$TARGET"
+      - name: An emulator, as GitHub has no computer that runs 32-bit ARM
+        if: matrix.name == 'linux-arm32'
+        run: sudo apt-get update -q && sudo apt-get install -qy qemu-user-static
+      - name: The programs run here
+        run: |
+          "target/$TARGET/release/fluxnode" --version
+          "target/$TARGET/release/vflux" --version
+      - run: cargo test --locked --target "$TARGET"
+      - name: Acceptance tests, on the programs people will download
+        run: FLUXNODE_BIN="target/$TARGET/release" ./scripts/acceptance.sh
+      - run: ./scripts/package.sh "$TARGET" "$NAME"
+      - name: Unpack the download somewhere else and open its test page
+        run: |
+          mkdir -p "$RUNNER_TEMP/try"
+          here="$PWD/target/packages"
+          cd "$RUNNER_TEMP/try"
+          case "$NAME" in
+            windows) 7z x -bso0 "$here"/*.zip ;;
+            *) tar -xzf "$here"/*.tar.gz ;;
+          esac
+          cd fluxnode-*
+          find . -maxdepth 2 | sort
+          ./vflux ui > ui.log 2>&1 &
+          sleep 5
+          for page in "" run.html remote.html build.html; do
+            curl -fsS -o /dev/null -w "/$page %{http_code} %{size_download} bytes\n" "http://127.0.0.1:8150/$page"
+          done
+          ./vflux status
+          kill %1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            target/packages/*.zip
+            target/packages/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+      - name: What went wrong
+        if: failure()
+        run: grep -rE "^FAIL" -A3 target/acceptance --include=report.txt || true
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is the version in Cargo.toml
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: downloads
+          merge-multiple: true
+      - run: |
+          cd downloads
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Flux Node ${GITHUB_REF_NAME#v}" --notes "Tested on virtual hardware only. How to start: docs/USING.md in the download." *

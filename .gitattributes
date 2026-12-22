@@ -1,0 +1,5 @@
+# The same bytes on every computer: tests compare some of these files with what is built in.
+* text=auto eol=lf
+*.png binary
+*.woff2 binary
+crates/vflux/ui/third-party/* -text

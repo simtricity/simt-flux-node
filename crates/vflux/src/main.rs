@@ -1,5 +1,14 @@
 //! vflux: drives, demonstrates and tests a running node over Modbus TCP.
 
+// These replace the standard ones in this program. The standard ones crash it when the reader has
+// gone, as in `vflux status | head -1`. These end it quietly.
+macro_rules! print {
+    ($($part:tt)*) => { $crate::write_out(format_args!($($part)*)) };
+}
+macro_rules! println {
+    ($($part:tt)*) => { $crate::write_out(format_args!("{}\n", format_args!($($part)*))) };
+}
+
 mod demo;
 mod device;
 mod hardware;
@@ -63,7 +72,19 @@ Run everything
   test [--only <T-nn,...>] [--max-wait <s>] [--report <file>]
                                   the acceptance tests of docs/SPEC.md, section 12
 
-The default address is 127.0.0.1:1502, device 1.";
+  --version                       print the version
+
+The default address is 127.0.0.1:1502, unit id 1.";
+
+fn write_out(text: std::fmt::Arguments) {
+    use std::io::{stdout, ErrorKind, Write};
+    let mut out = stdout().lock();
+    match out.write_fmt(text) {
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => std::process::exit(0),
+        // fallback: output that cannot be written for another reason, such as a full disk, is lost
+        _ => {}
+    }
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -104,6 +125,10 @@ fn limit(args: &mut Vec<String>, name: &str) -> Result<Limit, String> {
 fn run(mut args: Vec<String>) -> Result<bool, String> {
     if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{USAGE}");
+        return Ok(true);
+    }
+    if args.iter().any(|a| a == "--version") {
+        println!("vflux {}", env!("CARGO_PKG_VERSION"));
         return Ok(true);
     }
     let given = option(&mut args, "--at")?;

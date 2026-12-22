@@ -3,6 +3,7 @@
 use crate::config::ControlLoop;
 use crate::sim::{Car, SimHardware};
 use fluxnode_core::{Command, Controller, Limit, Mode, Reject, SiteLimits};
+use fluxnode_modbus::log;
 use fluxnode_modbus::map::{self, *};
 use fluxnode_modbus::server::Registers;
 use fluxnode_modbus::Exception;
@@ -197,7 +198,7 @@ impl App {
                 shared.reject = 0;
                 if new {
                     shared.save_command = true;
-                    eprintln!(
+                    log!(
                         "command {} from {from}: {} import {:?} export {:?} charge {:?} discharge {:?} stop {:?}",
                         c.sequence,
                         c.mode.name(),
@@ -212,7 +213,7 @@ impl App {
             }
             Err(e) => {
                 shared.reject = e as u16;
-                eprintln!("command from {from} rejected: {e:?}");
+                log!("command from {from} rejected: {e:?}");
                 Err(Exception::IllegalValue)
             }
         }
@@ -359,7 +360,7 @@ impl Registers for App {
             }
             shared.controller.clear_faults();
             shared.save_now = true;
-            eprintln!("faults cleared by {from}");
+            log!("faults cleared by {from}");
             return Ok(());
         }
         Err(Exception::IllegalAddress)

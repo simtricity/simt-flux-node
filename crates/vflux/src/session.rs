@@ -315,7 +315,23 @@ fn guard(pid: u32) -> Option<Child> {
         .ok()
 }
 
-#[cfg(not(unix))]
+/// The same with Windows' own shell: `set /p` waits for a line, or for the pipe to close.
+#[cfg(windows)]
+fn guard(pid: u32) -> Option<Child> {
+    use std::os::windows::process::CommandExt;
+    const NEW_PROCESS_GROUP: u32 = 0x0200;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    Command::new("cmd.exe")
+        .raw_arg(format!("/d /c \"set /p _= & taskkill /f /pid {pid}\""))
+        .creation_flags(NEW_PROCESS_GROUP | NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
+}
+
+#[cfg(not(any(unix, windows)))]
 fn guard(_: u32) -> Option<Child> {
     None
 }
